@@ -1,7 +1,7 @@
-find_dfs_in_environment <- function(env = .GlobalEnv) {
+find_dfs_in_environment <- function(env = .GlobalEnv, required = TRUE) {
   dfs <- unlist(eapply(env,is.data.frame))
-  if (length(dfs)) {
-    names(which(dfs))
+  if (any(dfs) || !required) {
+    names(which(unlist(dfs)))
   } else {
     stop("No data frames in the global environment.")
   }
@@ -93,8 +93,9 @@ label_browser_static <- function(data = NULL, viewer = rstudioapi::viewer) {
 #' @inheritParams codebook_browser
 #' @export
 label_browser <- function(data = NULL, viewer = rstudioapi::viewer) {
-  codebook_browser(data = data, labels_only = TRUE,
-                   title = "Variable and value labels", viewer = viewer)
+  df_name <- if (!is.null(data)) deparse_to_string(substitute(data))
+  run_codebook_browser(data = data, df_name = df_name, labels_only = TRUE,
+                       title = "Variable and value labels", viewer = viewer)
 }
 
 #' Browse and search codebook
@@ -116,18 +117,25 @@ codebook_browser <- function(
   data = NULL,
   labels_only = FALSE, title = "Codebook metadata",
                              viewer = rstudioapi::viewer) {
+  df_name <- if (!is.null(data)) deparse_to_string(substitute(data))
+  run_codebook_browser(data = data, df_name = df_name,
+                       labels_only = labels_only, title = title,
+                       viewer = viewer)
+}
 
-  # if data argument given, use it
+run_codebook_browser <- function(data, df_name, labels_only, title, viewer) {
   if (!requireNamespace("rstudioapi", quietly = TRUE) ||
       !requireNamespace("shiny", quietly = TRUE) ||
-      !requireNamespace("miniUI", quietly = TRUE)) {
-    stop("Packages \"rstudioapi\", \"shiny\", and \"miniUI\" needed to
+      !requireNamespace("miniUI", quietly = TRUE) ||
+      !requireNamespace("DT", quietly = TRUE)) {
+    stop("Packages \"rstudioapi\", \"shiny\", \"miniUI\", and \"DT\" needed to
          view labels.",
          call. = FALSE)
   }
-  if (!is.null(data)) {
-    df_name <- deparse(substitute(data))
-  } else {
+  # if data argument given, use it, even if it's not in the global environment
+  given_data <- data
+  given_name <- df_name
+  if (is.null(data)) {
     # if text is selected, use that
     context <- rstudioapi::getActiveDocumentContext()
 
@@ -150,14 +158,16 @@ codebook_browser <- function(
     }
   }
   defaultData <- df_name
+  choices <- union(given_name, find_dfs_in_environment(
+    required = is.null(given_data)))
 
   # Generate UI for the gadget.
   ui <- miniUI::miniPage(
     miniUI::gadgetTitleBar(title),
     miniUI::miniContentPanel(
       stableColumnLayout(
-        shiny::selectInput("data", "Data", selected = defaultData, choices =
-                      find_dfs_in_environment())
+        shiny::selectInput("data", "Data", selected = defaultData,
+                           choices = choices)
       ),
       shiny::uiOutput("pending"),
       DT::DTOutput("output")
@@ -172,18 +182,20 @@ codebook_browser <- function(
 
       # Collect inputs.
       dataString <- input$data
-      searchString <- input$search
 
       # Check to see if there is data called 'data',
       # and access it if possible.
       if (!nzchar(dataString))
         return(errorMessage("data", "No dataset available."))
 
-      if (!exists(dataString, envir = .GlobalEnv))
+      if (!is.null(given_data) && identical(dataString, given_name)) {
+        data <- given_data
+      } else if (exists(dataString, envir = .GlobalEnv)) {
+        data <- get(dataString, envir = .GlobalEnv)
+      } else {
         return(errorMessage("data",
-            paste("No dataset named '", dataString, "' available.")))
-
-      data <- get(dataString, envir = .GlobalEnv)
+            paste0("No dataset named '", dataString, "' available.")))
+      }
 
       if (labels_only) {
         labels <- gather_variable_metadata(data)
@@ -210,6 +222,7 @@ codebook_browser <- function(
 
     output$output <- DT::renderDT({
       data <- reactiveData()
+      shiny::req(!isErrorMessage(data))
       data
     },
     # filter = 'top',

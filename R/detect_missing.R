@@ -36,15 +36,25 @@ detect_missing <- function(data, only_labelled = TRUE,
   }
   for (i in seq_along(vars)) {
     var <- vars[i]
-    if (is.numeric(data[[ var ]]) && any(!is.na(data[[ var ]]))) {
+    if (is.numeric(data[[ var ]]) && any(!is.na(data[[ var ]])) &&
+        !inherits(data[[ var ]], "integer64")) { # can't contain tagged NAs
 
       labels <- attributes(data[[var]])$labels
+      # comparisons don't work for all labelled_spss vectors
+      raw_values <- as.vector(vctrs::vec_data(data[[var]]))
+
+      # values that were already defined as missing (e.g. in SPSS) stay missing
+      user_defined <- setdiff(user_defined_missing(data[[var]],
+                                          only_declared = use_labelled_spss),
+                              non_missing)
+      message_missing(user_defined, "looking for user-defined missing values",
+                      var)
 
       # negative values
       potential_missing_values <- c()
       if (negative_values_are_missing) {
         # negative values in the data
-        negative_in_data <- unique(data[[var]][data[[var]] < 0])
+        negative_in_data <- unique(raw_values[which(raw_values < 0)])
         potential_missing_values <- negative_in_data
         message_missing(negative_in_data, "finding negative values in data", var)
         # negative values in the labels
@@ -66,34 +76,34 @@ detect_missing <- function(data, only_labelled = TRUE,
  a number in [] in the label", var)
 
         if (is.double(data[[var]]) && !all(is.na(haven::na_tag(data[[var]]))) &&
-            length(intersect(potentially_untagged, data[[var]]))) {
+            length(intersect(potentially_untagged, raw_values))) {
           warning("Missing values were already tagged in ", var, ". Although",
                   "there were further potential missing values as indicated by",
                   "missing labels, this was not changed.")
         } else {
           for (e in seq_along(potentially_untagged)) {
             pot <- potentially_untagged[e]
-            data[[var]][data[[var]] == pot] <- potential_tags[e]
+            data[[var]][which(raw_values == pot)] <- potential_tags[e]
           }
+          raw_values <- as.vector(vctrs::vec_data(data[[var]]))
         }
       }
 
       # classic SPSS missing values only if they are far out of real data range
       # can be turned off using non_missing or ninety_nine_problems
       if (ninety_nine_problems) {
-        if (any(!is.na(data[[ var ]])) &&
-            (stats::median(data[[var]], na.rm = TRUE) +
-             stats::mad(data[[var]], na.rm = TRUE) * 5) < 99) {
+        valid_values <- raw_values[!is.na(data[[var]])]
+        upper_limit <- stats::median(valid_values) +
+          stats::mad(valid_values) * 5
+        if (length(valid_values) && upper_limit < 99) {
           message_missing(99,
                           "looking for value 99 (outside 5*MAD of the median)", var)
 
           potential_missing_values <- c(potential_missing_values, 99)
         }
-        if (any(!is.na(data[[ var ]])) &&
-            (stats::median(data[[var]], na.rm = TRUE) +
-             stats::mad(data[[var]], na.rm = TRUE) * 5) < 999) {
+        if (length(valid_values) && upper_limit < 999) {
           message_missing(999,
-                          "looking for value 99 (outside 5*MAD of the median)", var)
+                          "looking for value 999 (outside 5*MAD of the median)", var)
           potential_missing_values <- c(potential_missing_values, 999)
         }
       }
@@ -101,8 +111,17 @@ detect_missing <- function(data, only_labelled = TRUE,
         setdiff(potential_missing_values, non_missing),
         missing)
 
+      if (is.integer(data[[var]]) && length(user_defined) > 0 &&
+          !use_labelled_spss && !coerce_integer_to_double) {
+        # would lose the information about missing values
+        warning("Cannot label missings for integers in variable ",
+                var, ". Set coerce_integer_to_double = TRUE if you want ",
+                "to label misssings for integers.")
+        next
+      }
+
       if ((!only_labelled || has_labels(data[[var]])) &&
-          length(potential_missing_values) > 0) {
+          length(c(potential_missing_values, user_defined)) > 0) {
 
         # keep only potential_missing_values that have labels
         if (only_labelled) {
@@ -110,7 +129,7 @@ detect_missing <- function(data, only_labelled = TRUE,
             potential_missing_values %in% labels]
           # add labelled missing_values that don't exist for completeness
           potential_missing_values <- union(potential_missing_values,
-            setdiff(labels[is.na(labels)], data[[var]]))
+            setdiff(labels[is.na(labels)], raw_values))
 
           if (verbose) {
             message("Because you chose to only tag missing values with defined",
@@ -120,12 +139,15 @@ detect_missing <- function(data, only_labelled = TRUE,
           }
         }
 
-        potential_missing_values <- sort(potential_missing_values)
-        with_tagged_na <- data[[var]]
-        if (is.double(data[[var]])) {
-          free_na_tags <- setdiff( letters, haven::na_tag(with_tagged_na))
-        } else {
-          free_na_tags <- letters
+        potential_missing_values <- sort(union(potential_missing_values,
+                                               user_defined))
+        with_tagged_na <- raw_values
+        free_na_tags <- letters
+        # tags that were used for a label, but not in the data, are not free either
+        for (used in list(raw_values, labels)) {
+          if (is.double(used)) {
+            free_na_tags <- setdiff(free_na_tags, haven::na_tag(used))
+          }
         }
 
         for (i in seq_along(potential_missing_values)) {
@@ -147,9 +169,9 @@ detect_missing <- function(data, only_labelled = TRUE,
 
           if (!use_labelled_spss &&
               (coerce_integer_to_double || is.double(data[[var]]))) {
-            if(length(which(with_tagged_na == miss))) {
-                with_tagged_na[
-                  which(with_tagged_na == miss)] <- haven::tagged_na(new_miss)
+            if (any(raw_values == miss, na.rm = TRUE)) {
+              with_tagged_na[which(raw_values == miss)] <-
+                haven::tagged_na(new_miss)
             }
             if (length(that_label)) {
               labels[that_label] <- haven::tagged_na(new_miss)
@@ -169,25 +191,35 @@ detect_missing <- function(data, only_labelled = TRUE,
             labels <- potential_missing_values
             names(labels) <- "autodetected unlabelled missing"
           }
+          attribs_old <- attributes(data[[var]])
           data[[var]] <- haven::labelled_spss(data[[var]],
                                  label = attr(data[[var]], "label", TRUE),
                                  labels = labels,
                                  na_values = potential_missing_values,
                                  na_range = attr(data[[var]], "na_range", TRUE)
                                  )
+          lost_attrs <- setdiff(names(attribs_old),
+                                names(attributes(data[[var]])))
+          attributes(data[[var]])[lost_attrs] <- attribs_old[lost_attrs]
         } else if (haven::is.labelled(data[[var]])) {
-            attribs_old <- attributes(with_tagged_na)
+            attribs_old <- attributes(data[[var]])
+            if (is.double(labels)) {
+              storage.mode(with_tagged_na) <- "double"
+            }
             data[[var]] <- haven::labelled(with_tagged_na,
                                   label = attr(data[[var]], "label", TRUE),
                                   labels = labels
                                   )
+            # user-defined missing values have been turned into tagged NAs
             lost_attrs <- setdiff(names(attribs_old),
-                                  names(attributes(data[[var]])))
+                                  c(names(attributes(data[[var]])),
+                                    "na_values", "na_range"))
             attributes(data[[var]])[lost_attrs] <- attribs_old[lost_attrs]
-        } else if (!is.null(labels)) {
-            attributes(with_tagged_na)$labels <- labels
-            data[[var]] <- with_tagged_na
         } else {
+          attributes(with_tagged_na) <- attributes(data[[var]])
+          if (!is.null(labels)) {
+            attributes(with_tagged_na)$labels <- labels
+          }
           data[[var]] <- with_tagged_na
         }
       }
@@ -196,3 +228,43 @@ detect_missing <- function(data, only_labelled = TRUE,
   data
 }
 
+#' @describeIn detect_missing Deprecated version
+#' @param only_labelled_missings passed to [detect_missing()]
+#' @param ... passed to [detect_missing()]
+#' @export
+detect_missings <- function(data, only_labelled_missings = TRUE,
+                           ...) {
+  .Deprecated("detect_missing", package = "codebook", msg =
+                "We renamed this function so as not to incorrectly pluralise
+the word 'missing'.")
+  detect_missing(data, only_labelled = only_labelled_missings, ...)
+}
+
+# Is a value defined as missing by the labelled_spss vector x?
+is_user_defined_missing <- function(values, x) {
+  is_missing <- rep(FALSE, length(values))
+  if (inherits(x, "haven_labelled_spss")) {
+    is_missing <- values %in% attr(x, "na_values", exact = TRUE)
+    na_range <- attr(x, "na_range", exact = TRUE)
+    if (!is.null(na_range)) {
+      is_missing <- is_missing |
+        (!is.na(values) & values >= na_range[1] & values <= na_range[2])
+    }
+  }
+  is_missing
+}
+
+# All values that a labelled_spss vector x defines as missing, unless
+# only_declared = TRUE including those in the data and labels that are in na_range
+user_defined_missing <- function(x, only_declared = FALSE) {
+  if (!inherits(x, "haven_labelled_spss")) {
+    return(NULL)
+  }
+  values <- attr(x, "na_values", exact = TRUE)
+  if (!only_declared) {
+    candidates <- unique(c(unname(attr(x, "labels", exact = TRUE)),
+                           unname(vctrs::vec_data(x))))
+    values <- union(values, candidates[is_user_defined_missing(candidates, x)])
+  }
+  values
+}

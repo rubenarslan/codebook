@@ -40,6 +40,8 @@ compute_reliabilities <- function(results, survey_repetition = "single",
                                !!!id_vars,
                                !!var,
                                !!!scale_info$scale_item_names)
+        # e.g. 99 in SPSS, would otherwise be treated like a response
+        items <- haven::zap_missing(items)
 
         tryCatch({
           compute_appropriate_reliability(var, scale_info,
@@ -99,16 +101,23 @@ compute_appropriate_reliability <- function(scale_name, scale_info,
            "rows need to reflect the earlier measurement occasion, so that ",
            "retest statistics can be computed")
     }
-    t1_items <- results[!duplicated(results[, id_vars]),
-                        scale_item_names, drop = FALSE]
-    t2_items <- results[duplicated(results[, id_vars]),
-                        scale_item_names, drop = FALSE]
+    if (exists("created", results)) {
+      results <- results[order(results$created), ]
+    }
+    # match users, so that we correlate the responses of the same person, even if
+    # the order of users differs or some users responded only once
+    t1 <- which(!duplicated(results$session))
+    t2 <- which(duplicated(results$session))
+    t2 <- t2[match(results$session[t1], results$session[t2])]
+    t1_items <- as.data.frame(results)[t1, scale_item_names, drop = FALSE]
+    t2_items <- as.data.frame(results)[t2, scale_item_names, drop = FALSE]
 
     list(
       internal_consistency_T1 =
         internal_consistency(t1_items, paste( scale_name, "Time 1")),
       internal_consistency_T2 =
-        internal_consistency(t2_items, paste( scale_name, "Time 2")),
+        internal_consistency(t2_items[!is.na(t2), , drop = FALSE],
+                             paste( scale_name, "Time 2")),
       retest_reliability = stats::cor.test(
         rowMeans(t1_items, na.rm = T), rowMeans(t2_items, na.rm = T))
     )
@@ -126,7 +135,7 @@ compute_appropriate_reliability <- function(scale_name, scale_info,
     long_rel <- tidyr::gather(dplyr::select(dplyr::mutate(
       dplyr::group_by(results, .data$session),
       day_number = as.numeric(.data$created - min(.data$created), unit = 'days')
-      ), .data$session, .data$day_number,
+      ), "session", "day_number",
       !!!scale_item_names ),
       "variable", "value", -"session", -"day_number")
 

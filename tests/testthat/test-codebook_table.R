@@ -85,3 +85,37 @@ test_that("codebook table generation, no attributes", {
   expect_identical(cb$name, names(bfi))
 })
 
+
+test_that("codebook table copes with attributes that are not single values", {
+  x <- data.frame(id = 1:3)
+  x$scaled <- scale(x$id)
+  x$ts <- ts(1:3)
+  x$named <- c(a = 1, b = 2, c = 3)
+  x$contrasts <- factor(c("a", "b", "c"))
+  contrasts(x$contrasts) <- contr.sum(3)
+  x$vector <- structure(1:3, codes = c(8, 9))
+  x$fun <- structure(1:3, fun = mean, env = globalenv(), empty = character(0))
+  expect_silent(cb <- codebook_table(x))
+  expect_identical(cb$name, names(x))
+  expect_identical(cb$data_type[2:4], rep("numeric", 3))
+  expect_identical(cb$codes[6], "8, 9")
+  expect_false(any(c("contrasts", "fun", "env", "empty") %in% names(cb)))
+})
+
+test_that("codebook table ignores groups", {
+  x <- dplyr::group_by(data.frame(g = c(1, 1, 2), x = 1:3), g)
+  expect_silent(cb <- codebook_table(x))
+  expect_identical(cb$name, c("g", "x"))
+  expect_equal(cb$mean[2], 2)
+})
+
+test_that("only valid labels define the range in the metadata", {
+  x <- data.frame(
+    only_missing = haven::labelled(c(1, haven::tagged_na("a")),
+                                   c(refused = haven::tagged_na("a"))),
+    spss = haven::labelled_spss(c(1, 99), c(low = 1, high = 5, refused = 99),
+                                na_values = 99))
+  expect_silent(md <- metadata_list(x)$variableMeasured)
+  expect_null(md[[1]]$maxValue)
+  expect_equal(md[[2]]$maxValue, 5)
+})

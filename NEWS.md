@@ -1,6 +1,35 @@
 # codebook 0.10.2
 ## Changes
 - compatibility with haven 2.6.0, which stores formats and widths in a single S7 attribute. `codebook()`, `codebook_table()`, and `metadata_list()` failed for all files imported with the new version. The columns `format.spss`, `format.stata`, `format.sas`, and `display_width` are still part of the codebook, irrespective of the version of haven (closes #80, thanks to @hadley for the heads-up in #79)
+- codebooks can be rendered to Word and `github_document`. The metadata table is static in all formats other than HTML (closes #55)
+
+## Bugfixes that affect results
+Please check your results, if you used the following functions.
+
+- retest reliabilities (`compute_reliabilities()` with `survey_repetition = "repeated_once"`) were only correct if users were in the same order at both occasions. Users are now matched by `session`. Users who only responded once no longer prevent the computation
+- user-defined missing values (SPSS files imported with `user_na = TRUE`)
+    - were included in means, standard deviations, etc. in the codebook, as well as in reliabilities and in `aggregate_and_document_scale()`
+    - were turned into valid values by `detect_missing()`, unless they were negative, 99, or 999
+    - were reversed by `reverse_labelled_values()`
+    - led to an error if a variable had several of them
+- `reverse_labelled_values()` assigned labels to the wrong values, if they were not evenly spaced or not sorted
+- `detect_missing()` could use the same tag for two different kinds of missing values, and dropped attributes with `use_labelled_spss = TRUE`
+- `likert_from_items()` showed responses without value labels in order of appearance. It no longer fails if only some responses are labelled
+- `md_pattern()` counted the row with the totals as an infrequent pattern, if few values were missing
+- `codebook()` only used the first user to determine whether a survey was repeated once or many times
+
+## Other bugfixes
+- plots of partially labelled variables used the wrong bins and didn't label all values (closes #67). Bars for continuous variables with few unique values are no longer too thin to be seen
+- `codebook()` no longer fails for variables without any responses, variables named `description`, list columns, grouped data frames, long expressions instead of a dataset name, and if an object called `testing` exists (e.g. because tidymodels is loaded)
+- `codebook_table()` no longer fails for variables with attributes that are not single values (e.g. after using `scale()`)
+- the first value label was shown as the variable label, if there was no variable label
+- `new_codebook_rmd()` overwrote existing files
+- `detect_scales()` no longer fails for variables that are not numeric and ignores "scales" with a single item (e.g. `age` and `age_2`)
+- `rescue_attributes()` no longer fails if types differ
+- HTML in factor levels and other attributes is escaped in the metadata table, `</script>` in labels no longer breaks the JSON-LD
+- the dataset is no longer called "results" in `compact_codebook()`
+- `label_browser()` and `codebook_browser()` show the dataset that was passed to them, even if it is not in the global environment
+- removed deprecated ggplot2 functions in the survey overview
 
 # codebook 0.10.1
 ## Changes

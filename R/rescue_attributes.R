@@ -11,24 +11,24 @@
 #' @export
 #'
 rescue_attributes <- function(df_no_attributes, df_with_attributes) {
-  for (i in seq_along(names(df_no_attributes))) {
-    var <- names(df_no_attributes)[i]
-    if (var %in% names(df_with_attributes) &&
-        is.null(attributes(df_no_attributes[[var]]))) {
-      attributes(df_no_attributes[[var]]) <-
-        attributes(df_with_attributes[[var]])
-    } else {
-      for (e in seq_along(names(attributes(df_with_attributes[[var]])))) {
-        attrib_name <- names(attributes(df_with_attributes[[var]]))[e]
-        if (!attrib_name %in% names(attributes(df_no_attributes[[var]]))) {
-          attributes(df_no_attributes[[var]])[[attrib_name]] <-
-            attributes(df_with_attributes[[var]])[[attrib_name]]
-        }
-      }
+  for (var in intersect(names(df_no_attributes), names(df_with_attributes))) {
+    x <- df_no_attributes[[var]]
+    rescued <- attributes(df_with_attributes[[var]])
+    rescued <- rescued[setdiff(names(rescued), names(attributes(x)))]
+
+    # some attributes only make sense for the same type or number of values, e.g.
+    # we cannot turn a character vector back into a factor
+    if (is.numeric(unclass(x)) !=
+        is.numeric(unclass(df_with_attributes[[var]]))) {
+      rescued[c("class", "levels")] <- NULL
+    }
+    if (length(x) != length(df_with_attributes[[var]])) {
+      rescued[c("names", "dim", "dimnames", "tsp")] <- NULL
+    }
+
+    if (length(rescued)) {
+      attributes(df_no_attributes[[var]]) <- c(attributes(x), rescued)
     }
   }
   df_no_attributes
 }
-
-
-

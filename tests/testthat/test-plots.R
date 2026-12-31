@@ -121,3 +121,70 @@ test_that("likert from items", {
   expect_identical(dim(lik$items), dim(items))
 })
 
+
+test_that("unlabelled values are shown properly next to labelled ones (#67)", {
+  bars <- function(p) {
+    built <- ggplot2::ggplot_build(p)$data[[1]]
+    built <- built[built$count > 0, ]
+    stats::setNames(built$count, round(built$x, 2))
+  }
+  breaks <- function(p) { p$scales$scales[[1]]$breaks }
+
+  x <- haven::labelled(c(rep(0, 9), rep(1, 8), 3, NA, NA),
+                       c(Refused = -9, `Dont know` = -8))
+  expected <- c("0" = 9, "1" = 8, "3" = 1)
+  expect_silent(p <- plot_labelled(x))
+  expect_equal(bars(p), expected)
+  expect_equivalent(sort(breaks(p)), c(-9, -8, 0, 1, 3))
+  # missing values made a difference
+  expect_equal(bars(plot_labelled(x[!is.na(x)])), expected)
+
+  # as many labels as values, but not for these values
+  x <- haven::labelled(c(0, 1, 1), c(Refused = -9, `Dont know` = -8))
+  expect_equivalent(sort(breaks(plot_labelled(x))), c(-9, -8, 0, 1))
+
+  # user-defined missing values
+  x <- haven::labelled_spss(c(1, 2, 3, 99), c(low = 1, refused = 99),
+                            na_values = 99)
+  p <- plot_labelled(x)
+  expect_equal(bars(p), c("1" = 1, "2" = 1, "3" = 1))
+  expect_false(99 %in% breaks(p))
+})
+
+test_that("bars are wide enough to be visible", {
+  geom <- function(x) { class(plot_labelled(x)$layers[[1]]$stat)[1] }
+  expect_identical(geom(c(1, 2, 2, 5)), "StatCount")
+  expect_identical(geom(c(1, 1.0001, 5)), "StatBin")
+  expect_identical(geom(mtcars$mpg), "StatBin")
+})
+
+test_that("likert items share the same, ordered levels", {
+  # order of appearance used to determine the order
+  items <- data.frame(a = c(3, 5, 1, 2, 4), b = c(5, 5, 1, 2, 4),
+                      c = c(2, 2, 2, 2, 1))
+  lik <- likert_from_items(items)
+  for (item in lik$items) {
+    expect_identical(levels(item), as.character(1:5))
+  }
+  expect_equivalent(as.numeric(as.character(lik$items$a)), items$a)
+
+  # only the poles are labelled, not all values occur
+  poles <- function(x) { haven::labelled(x, c(low = 1, high = 5)) }
+  lik <- likert_from_items(data.frame(a = poles(1:5 + 0),
+                                      b = poles(c(1, 1, 2, 5, 5)),
+                                      c = poles(c(3, 3, 3, 3, 3))))
+  for (item in lik$items) {
+    expect_identical(levels(item), c("low", "2", "3", "4", "high"))
+  }
+
+  # user-defined missing values aren't a response option
+  lik <- likert_from_items(data.frame(a = haven::labelled_spss(
+    c(1, 2, 3, 99), c(low = 1, high = 3, refused = 99), na_values = 99)))
+  expect_identical(levels(lik$items[[1]]), c("low", "2", "high"))
+
+  # factors keep their order
+  lik <- likert_from_items(data.frame(
+    a = factor(c("no", "yes"), levels = c("no", "maybe", "yes")),
+    b = factor(c("yes", "yes"), levels = c("no", "maybe", "yes"))))
+  expect_identical(levels(lik$items[[2]]), c("no", "maybe", "yes"))
+})

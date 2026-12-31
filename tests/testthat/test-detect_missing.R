@@ -260,3 +260,44 @@ test_that("can coerce integer to double to label missings", {
   expect_identical(vctrs::vec_data(num[5, 1][[1]]), NA_real_)
   expect_identical(vctrs::vec_data(num[6, 1][[1]]), NA_real_)
 })
+
+test_that("user-defined missing values stay missing", {
+  x <- data.frame(x = haven::labelled_spss(
+    c(1, 2, 7, 97, -1), c(low = 1, refused = 7, skipped = -1),
+    na_values = 7, na_range = c(90, 98), label = "Item"))
+  attributes(x$x)$item <- list(type = "mc")
+  is_missing <- c(FALSE, FALSE, TRUE, TRUE, TRUE)
+
+  tagged <- detect_missing(x)$x
+  expect_identical(is.na(tagged), is_missing)
+  expect_identical(haven::is_tagged_na(tagged), is_missing)
+  expect_false(inherits(tagged, "haven_labelled_spss"))
+  expect_null(attributes(tagged)$na_values)
+  expect_identical(names(attributes(tagged)$labels),
+                   c("low", "[7] refused", "[-1] skipped"))
+
+  spss <- detect_missing(x, use_labelled_spss = TRUE)$x
+  expect_identical(is.na(spss), is_missing)
+  expect_equal(vctrs::vec_data(spss), c(1, 2, 7, 97, -1))
+  expect_setequal(attributes(spss)$na_values, c(-1, 7))
+  expect_equal(attributes(spss)$na_range, c(90, 98))
+  # other attributes used to be lost
+  expect_identical(attributes(spss)$item, list(type = "mc"))
+
+  not_missing <- detect_missing(x, non_missing = 7)$x
+  expect_equal(vctrs::vec_data(not_missing)[3], 7)
+
+  # integers can't be tagged
+  x$x <- haven::labelled_spss(c(1L, 7L), c(refused = 7L), na_values = 7L)[
+    c(1, 1, 1, 1, 2)]
+  expect_warning(untouched <- detect_missing(x), "coerce_integer_to_double")
+  expect_identical(untouched, x)
+})
+
+test_that("tags that are already used in labels are not used again", {
+  x <- data.frame(x = haven::labelled(
+    c(1, 2, -1), c(refused = haven::tagged_na("a"), skipped = -1)))
+  x <- detect_missing(x)$x
+  expect_identical(haven::na_tag(x), c(NA, NA, "b"))
+  expect_identical(haven::na_tag(attributes(x)$labels), c("a", "b"))
+})

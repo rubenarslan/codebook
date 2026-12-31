@@ -20,7 +20,7 @@ load_data_and_render_codebook <- function(file, text,
          call. = FALSE)
   }
 
-  codebook_data <- switch(tools::file_ext(file),
+  codebook_data <- switch(tolower(tools::file_ext(file)),
                           "rdata" = rio::import_list(file, trust = TRUE)[[1]],
                           "rda" = rio::import_list(file, trust = TRUE)[[1]],
                           "rds" = rio::import(file, trust = TRUE),
@@ -72,8 +72,8 @@ require_file <- function(file, package = 'codebook') {
 #'
 
 new_codebook_rmd <- function(filename = "codebook", template = "default") {
-  if (!is.null(filename)) {
-    stopifnot(!file.exists(filename))
+  if (!is.null(filename) && file.exists(paste0(filename, ".Rmd"))) {
+    stop(filename, ".Rmd already exists and will not be overwritten.")
   }
   stopifnot(template == "default")
 

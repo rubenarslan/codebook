@@ -2,7 +2,7 @@
 if (!exists("indent")) {
 	indent = ''
 }
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	example("alpha", "psych")
   x = a4
 }

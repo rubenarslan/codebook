@@ -15,28 +15,52 @@ likert_from_items <- function(items) {
   if (!methods::is(items, "data.frame") || ncol(items) < 1) {
     stop("The items argument has to be a data frame.")
   }
-  items <- haven::zap_missing(items)
-  for (i in seq_len(ncol(items))) {
-    if ( !is.null(attributes(items[[i]])$labels)) {
-      labels <- names(attributes(items[[i]])$labels)
-      names(attributes(items[[i]])$labels) <- stringr::str_wrap(labels,
-                                                                width = 15)
-      items[[i]] <- to_factor(items[[i]])
-    } else {
-      items[[i]] <- factor(items[[i]], levels = unique(unlist(items)))
-    }
-    if (!is.null(attributes(items[[i]])$label)) {
-      item_names <- names(items)
-      item_names[i] <- stringr::str_wrap(
-          paste0(attributes(items[[i]])$label, " [", names(items)[i], "]"),
-        width = 50)
-      names(items) <- item_names
-    }
+  item_labels <- lapply(items, attr, "label", exact = TRUE)
+
+  # likert() requires that all items have the same levels, even if some responses
+  # were never given or some items have (more) value labels
+  if (any(vapply(items, is.factor, logical(1)))) {
+    items[] <- lapply(items, to_factor)
+    all_levels <- unique(unlist(lapply(items, levels)))
+    items[] <- lapply(items, factor, levels = all_levels)
+  } else {
+    items[] <- lapply(items, zap_missing_and_labels)
+    value_labels <- lapply(items, attr, "labels", exact = TRUE)
+    all_values <- sort(unique(unlist(c(lapply(items, vctrs::vec_data),
+                                       lapply(value_labels, unname)))))
+    items[] <- purrr::map2(items, value_labels, function(item, labels) {
+      level_names <- as.character(all_values)
+      labelled <- match(all_values, labels)
+      level_names[!is.na(labelled)] <- stringr::str_wrap(
+        names(labels)[labelled[!is.na(labelled)]], width = 15)
+      # identical labels for different values would be merged
+      dupes <- duplicated(level_names)
+      level_names[dupes] <- paste0(level_names[dupes], " [",
+                                   all_values[dupes], "]")
+      factor(vctrs::vec_data(item), levels = all_values, labels = level_names)
+    })
   }
+
+  has_item_label <- lengths(item_labels) > 0
+  names(items)[has_item_label] <- stringr::str_wrap(
+    paste0(vapply(item_labels[has_item_label], paste, character(1),
+                  collapse = " "),
+           " [", names(items)[has_item_label], "]"),
+    width = 50)
 
   likert::likert(as.data.frame(items))
 }
 
+# haven::zap_missing() keeps the labels of user-defined missing values
+zap_missing_and_labels <- function(x) {
+  labels <- attr(x, "labels", exact = TRUE)
+  if (!is.null(labels)) {
+    keep <- !is.na(labels) & !is_user_defined_missing(labels, x)
+    x <- haven::zap_missing(x)
+    attr(x, "labels") <- labels[keep]
+  }
+  x
+}
 
 #' Plot labelled vector
 #'
@@ -72,8 +96,8 @@ plot_labelled <- function(item, item_name = NULL,
     item_label <- stringr::str_wrap(item_label, width = wrap_at)
   }
 
-  item_nomiss <- haven::zap_missing(item)
-  nonmissing_unique_values <- length(unique(item_nomiss))
+  item_nomiss <- zap_missing_and_labels(item)
+  nonmissing_unique_values <- length(unique(item_nomiss[!is.na(item_nomiss)]))
   nonmissing_choices <- attributes(item_nomiss)[["labels"]]
 
   if (all(is.na(item_nomiss))) {
@@ -114,11 +138,12 @@ plot_labelled <- function(item, item_name = NULL,
 
     type <- typeof(item)
     if (type == "double" || type == "integer") {
-      item <- haven::zap_missing(haven::zap_labels(item))
+      item_nomiss <- haven::zap_labels(item_nomiss)
+      unique_values <- unique(as.vector(item_nomiss[!is.na(item_nomiss)]))
 
       # are ALL values labelled?
-      if (nonmissing_unique_values <= length(nonmissing_choices)) {
-        dist_plot <- ggplot2::ggplot(mapping = ggplot2::aes(x = item)) +
+      if (all(unique_values %in% nonmissing_choices)) {
+        dist_plot <- ggplot2::ggplot(mapping = ggplot2::aes(x = item_nomiss)) +
           ggplot2::geom_bar(na.rm = TRUE) +
           ggplot2::scale_x_continuous(x_axis_label, breaks = nonmissing_choices,
                                     labels = names(nonmissing_choices),
@@ -126,7 +151,7 @@ plot_labelled <- function(item, item_name = NULL,
           ggplot2::expand_limits(x = range(nonmissing_choices))
       } else {
         if (nonmissing_unique_values <= 10) {
-          breaks <- unique(item_nomiss)
+          breaks <- sort(unique_values)
           names(breaks) <- breaks
           breaks <- c(nonmissing_choices, breaks)
           breaks <- breaks[!duplicated(breaks)]
@@ -137,10 +162,8 @@ plot_labelled <- function(item, item_name = NULL,
           breaks <- c(nonmissing_choices, breaks)
           breaks <- breaks[!duplicated(breaks)]
         }
-        bins <- nonmissing_unique_values
-        bins <- ifelse(bins > 30, 30, bins)
         dist_plot <- ggplot2::ggplot(mapping = ggplot2::aes(x = item_nomiss)) +
-          ggplot2::geom_histogram(bins = bins, na.rm = TRUE) +
+          bars_or_histogram(item_nomiss) +
           ggplot2::scale_x_continuous(x_axis_label, breaks = breaks,
                                       labels = names(breaks), trans = trans) +
           ggplot2::expand_limits(x = range(breaks))
@@ -171,13 +194,8 @@ plot_labelled <- function(item, item_name = NULL,
       ggplot2::geom_bar() +
       ggplot2::xlab(x_axis_label)
   } else if (is.numeric(item)) {
-    if (length(unique(item)) < 40) {
-      bar_geom <- ggplot2::geom_bar(na.rm = TRUE)
-    } else {
-      bar_geom <- ggplot2::geom_histogram(bins = 30, na.rm = TRUE)
-    }
     dist_plot <- ggplot2::ggplot(mapping = ggplot2::aes(x = item_nomiss)) +
-      bar_geom +
+      bars_or_histogram(item_nomiss) +
       ggplot2::scale_x_continuous(x_axis_label, trans = trans)
   } else {
     dist_plot <- ggplot2::ggplot(mapping = ggplot2::aes(x = item)) +
@@ -193,4 +211,19 @@ plot_labelled <- function(item, item_name = NULL,
   dist_plot +
     ggplot2::ggtitle(item_name,
                      subtitle = item_label)
+}
+
+# One bar per value for discrete numbers, a histogram for continuous numbers. If
+# there are few, but tightly spaced values, the bars would be too thin to be seen.
+bars_or_histogram <- function(x) {
+  x <- sort(unique(as.vector(x)))
+  few_values <- length(x) < 40
+  if (few_values && length(x) > 1) {
+    few_values <- (max(x) - min(x)) / min(diff(x)) <= 100
+  }
+  if (few_values) {
+    ggplot2::geom_bar(na.rm = TRUE)
+  } else {
+    ggplot2::geom_histogram(bins = 30, na.rm = TRUE)
+  }
 }

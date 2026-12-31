@@ -52,10 +52,12 @@ By calling this function inside a knitr code chunk, the
 codebook will become part of the document you are generating.
 }
 \note{
-When rendering to PDF/LaTeX, JSON-LD metadata (\code{metadata_json}) is
-automatically disabled because it relies on HTML \verb{<script>} tags. The
-metadata table (\code{metadata_table}) switches from an interactive HTML widget
-to a static table via \code{\link[knitr:kable]{knitr::kable()}}.
+When rendering to formats other than HTML (e.g. PDF/LaTeX and Word),
+JSON-LD metadata (\code{metadata_json}) is automatically disabled because it
+relies on HTML \verb{<script>} tags. The metadata table (\code{metadata_table})
+switches from an interactive HTML widget to a static table via
+\code{\link[knitr:kable]{knitr::kable()}}. This also happens in Markdown documents (e.g.
+\code{github_document}).
 }
 \examples{
 # will generate figures in a temporary directory

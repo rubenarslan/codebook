@@ -9,6 +9,7 @@
 #' x
 #' reverse_labelled_values(x)
 reverse_labelled_values <- function(x) {
+  x_name <- deparse_to_string(substitute(x))
   labels <- attributes(x)$labels
   values <- unname(labels)
   labels <- names(labels)
@@ -16,46 +17,39 @@ reverse_labelled_values <- function(x) {
     warning("Turning a factor into a labelled numeric vector")
     values <- seq_len(length(attributes(x)$levels))
     labels <- attributes(x)$levels
-    x <- as.numeric(x)
+    variable_label <- attr(x, "label", exact = TRUE)
+    x <- as.integer(x)
+    attr(x, "label") <- variable_label
   }
-  missing_labels <- labels[is.na(values)]
-  missing_values <- values[is.na(values)]
-  labels <- labels[!is.na(values)]
-  values <- values[!is.na(values)]
+  # neither missing values nor user-defined missing values (SPSS) are reversed
+  is_missing <- is.na(values) | is_user_defined_missing(values, x)
+  valid_values <- values[!is_missing]
+  valid <- !is.na(x)
+  replies <- unique(unname(vctrs::vec_data(x)[valid]))
+
   if (
-    length(values) == 0 ||
-    (any(x > max(values) |
-          x < min(values), na.rm = TRUE))) {
-    warning(deparse(substitute(x)), ": There are values outside the ",
+    length(valid_values) == 0 ||
+    any(replies > max(valid_values) | replies < min(valid_values))) {
+    warning(x_name, ": There are values outside the ",
             "labelled range. Reversion will only work if both the minimum ",
             "and maximum of the range are part of the responses.")
   }
-  if (length(values) < length(unique(x)) ) {
-    # if only some values have labels (e.g. extremes), make sure we include all
-    possible_replies <- union(values, unique(x[!is.na(x)]))
-  } else {
-    possible_replies <- values
-  }
+  # if only some values have labels (e.g. extremes), make sure we include all
+  possible_replies <- union(valid_values, replies)
   if (!is.numeric(possible_replies)) {
-    warning(deparse(substitute(x)), " is not numeric and cannot be reversed.")
-    x
-  } else {
-    range <- min(possible_replies):max(possible_replies)
-    if (length(possible_replies) <
-        length(range)) {
-      possible_replies <- range
+    warning(x_name, " is not numeric and cannot be reversed.")
+  } else if (length(possible_replies) > 0) {
+    # labels have to be reversed like the values, so that they still belong
+    # together if the labels are not sorted or not evenly spaced
+    pivot <- min(possible_replies) + max(possible_replies)
+    x_attributes <- attributes(x)
+    x <- unname(vctrs::vec_data(x))
+    x[valid] <- pivot - x[valid]
+    attributes(x) <- x_attributes
+    if (length(values)) {
+      values[!is_missing] <- pivot - valid_values
+      attributes(x)$labels <- stats::setNames(values, labels)
     }
-
-    possible_replies <- sort(possible_replies)
-    recode_replies <- stats::setNames(
-      as.list(possible_replies), rev(possible_replies))
-    new_x <- dplyr::recode(as.numeric(x), !!!recode_replies)
-
-    attributes(new_x) <- attributes(x)
-    attributes(new_x)$labels <- stats::setNames(
-      c(rev(values), missing_values),
-      c(labels, missing_labels))
-    new_x
   }
+  x
 }
-

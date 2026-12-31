@@ -12,6 +12,7 @@ test_that("static label browser", {
   expect_equal(ncol(dt$x$data), 3)
 })
 
+
 # library(shinytest)
 #
 #
@@ -29,3 +30,22 @@ test_that("static label browser", {
 #   expect_pass(testApp("label_browser"))
 # })
 #
+test_that("the interactive browsers know the dataset", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  skip_if_not_installed("rstudioapi")
+  old <- options(shiny.testmode = TRUE)
+  on.exit(options(old))
+  # is not in the global environment
+  my_data <- data.frame(a = 1:3)
+  attributes(my_data$a)$label <- "My label"
+  for (browser in list(label_browser, codebook_browser)) {
+    app <- browser(my_data, viewer = NULL)
+    shiny::testServer(app, {
+      session$setInputs(data = "my_data")
+      expect_identical(reactiveData()$label, "My label")
+      session$setInputs(data = "does_not_exist")
+      expect_match(output$pending$html, "No dataset named 'does_not_exist'")
+    })
+  }
+})

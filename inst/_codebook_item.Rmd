@@ -2,7 +2,7 @@
 if (!exists("indent")) {
 	indent <- '#' # ugly hack so it can be "spun" (variables included via `r ` have to be available)
 }
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	item <- 1:10
 	item_name <- safe_name <- "yay"
 	attributes(item) <- list(label = 'yayya')
@@ -11,10 +11,10 @@ if (exists("testing")) {
 item_attributes <- attributes(item)
 item_attributes <- recursive_escape(item_attributes)
 html_item_name <- recursive_escape(item_name)
-item_label <- ifelse(is.null(item_attributes) || is.null(item_attributes$label), 
-                     "", item_attributes$label)
-item_info <- item_attributes$item
-choices <- item_attributes$labels
+# $label would also match labels, if there is no label
+item_label <- paste(item_attributes[["label"]], collapse = " ")
+item_info <- item_attributes[["item"]]
+choices <- item_attributes[["labels"]]
 ```
 
 `r indent`## `r html_item_name` {#`r safe_name` .tabset}
@@ -33,7 +33,7 @@ if (has_labels(item)) {
   }
   if (is.double(item)) {
     show_missing_values <- length(unique(haven::na_tag(missing_values))) > 1
-    item <- haven::zap_missing(item)
+    item <- zap_missing_and_labels(item)
   }
   if (length(item_attributes$labels) == 0 && is.numeric(item)) {
     item <- haven::zap_labels(item)
@@ -103,8 +103,8 @@ if (!length(item_nomiss)) {
 `r indent`### Summary statistics {#`r safe_name`_summary}
 ```{r summary}
 attributes(item) <- item_attributes
-df = data.frame(item, stringsAsFactors = FALSE)
-names(df) = html_item_name
+df <- data.frame(row.names = seq_along(item))
+df[[html_item_name]] <- item
 cb_table <- codebook_table(df)
 if(!is.null(choices)) {
   cb_table$value_labels <- NULL

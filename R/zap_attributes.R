@@ -3,7 +3,8 @@
 #' Modelled on [haven::zap_labels()], but more encompassing. By default removes
 #' the following attributes:
 #' format.spss, format.sas, format.stata, label, labels, na_values, na_range,
-#' display_width
+#' display_width, haven_meta (the last contains formats and widths in haven 2.6.0
+#' and newer)
 #'
 #'
 #' @param x the data frame or variable
@@ -25,7 +26,7 @@
 zap_attributes <- function(x,
        attributes = c("format.spss", "format.sas", "format.stata",
                       "label", "labels", "na_values", "na_range",
-                      "display_width")) {
+                      "display_width", "haven_meta")) {
   stopifnot(xor(is.null(attributes), is.character(attributes)))
   UseMethod("zap_attributes", x)
 }

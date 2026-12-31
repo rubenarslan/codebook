@@ -11,6 +11,7 @@
 #' data("bfi")
 #' codebook_table(bfi)
 codebook_table <- function(results) {
+  results <- as_plain_columns(results)
   skimmed <- skim_to_wide_labelled(results)
   metadata <- gather_variable_metadata(results)
 
@@ -70,6 +71,16 @@ unpack_haven_meta <- function(attribs) {
   attribs
 }
 
+# Attributes can be anything, but only single values fit in a table cell. We
+# collapse longer vectors (e.g. the SPSS na_values) and drop what cannot be shown
+# (e.g. functions, matrices). Lists are kept, because they are flattened later.
+as_table_cells <- function(x) {
+  x <- purrr::keep(x, ~ is.list(.) ||
+                     (is.atomic(.) && length(.) > 0 && is.null(dim(.))))
+  purrr::map_if(x, ~ is.atomic(.) && length(.) > 1,
+                ~ paste(as.character(.), collapse = ", "))
+}
+
 attribute_summary <- function(var) {
   x <- attributes(var)
   if (is.null(x)) {
@@ -120,7 +131,10 @@ attribute_summary <- function(var) {
   if (exists("scale_item_names", x)) {
     x$scale_item_names <- paste(x$scale_item_names, collapse = ", ")
   }
-  x <- purrr::flatten_dfr(purrr::flatten(x))
+  # e.g. named vectors, scale(), and ts()
+  x[c("names", "dim", "dimnames", "tsp")] <- NULL
+  x <- as_table_cells(purrr::flatten(as_table_cells(x)))
+  x <- purrr::flatten_dfr(x)
   if (ncol(x) == 0) {
     x <- data.frame(label = NA_character_, stringsAsFactors = FALSE)
   }
@@ -141,22 +155,31 @@ get_skimmers.haven_labelled <- function(column) {
   haven_labelled_sfl
 }
 
+# User-defined missing values (e.g. 99 in SPSS) are missing according to is.na(),
+# but functions such as mean() treat them as ordinary numbers. That is why we have
+# to remove them, before we summarise labelled variables.
+summarise_labelled <- function(x, fun, missing = NA_real_) {
+  if (typeof(x) == "character") {
+    return(missing)
+  }
+  x <- vctrs::vec_data(x)[!is.na(x)]
+  if (length(x) == 0) {
+    missing
+  } else {
+    fun(x)
+  }
+}
+
 haven_labelled_sfl <- skimr::sfl(
   skim_type = "haven_labelled",
-  mean = ~ ifelse(typeof(.) != "character",
-                  mean(., na.rm = TRUE),
-                  NA_real_),
-  sd = ~ ifelse(typeof(.) != "character",
-                sd(., na.rm = TRUE),
-                NA_real_),
+  mean = ~ summarise_labelled(., mean),
+  sd = ~ summarise_labelled(., stats::sd),
   min = ~ ifelse(typeof(.) != "character",
-                 min(vctrs::vec_data(.), na.rm = TRUE),
+                 summarise_labelled(., min),
                  skimr::get_one_default_skimmer("character")$min(.)),
-  median = ~ ifelse(typeof(.) != "character",
-                    stats::median(., na.rm = TRUE),
-                    NA_real_),
+  median = ~ summarise_labelled(., stats::median),
   max = ~ ifelse(typeof(.) != "character",
-                 max(vctrs::vec_data(.), na.rm = TRUE),
+                 summarise_labelled(., max),
                  skimr::get_one_default_skimmer("character")$max(.)),
   empty = ~ ifelse(typeof(.) != "character",
                    NA_integer_,
@@ -168,10 +191,9 @@ haven_labelled_sfl <- skimr::sfl(
                         NA_integer_,
                         skimr::get_one_default_skimmer("character")$whitespace(.)),
   n_value_labels = ~ length(labelled::val_labels(.)),
-  hist = ~ ifelse(typeof(.) != "character",
-                  skimr::inline_hist(.),
-                  NA_character_),
+  hist = ~ summarise_labelled(., skimr::inline_hist, missing = NA_character_)
 )
+
 #' Define skimmers for haven_labelled_spss variables
 #'
 #' Variables labelled using the haven_labelled_spss class are special
@@ -216,7 +238,7 @@ skim_codebook <- function(data, ...) {
 coerce_skimmed_summary_to_character <- function(df) {
   format_digits <- function(x) {
     # format(x, digits = getOption("digits"))
-    format(x, digits = 2)
+    ifelse(is.na(x), NA_character_, format(x, digits = 2))
   }
   as_character <- function(x) {
     as.character(x)

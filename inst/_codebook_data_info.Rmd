@@ -1,5 +1,5 @@
 ```{r setup,eval=TRUE,echo=FALSE}
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	indent = '#' # ugly hack so _regression_summary can be "spun" (variables included via `r ` have to be available)
 	results = data("bfi")
 	metadata(results)$description <- data_description_default(bfi)
@@ -58,11 +58,10 @@ if (exists("url", meta)) {
 ```
 ```{r results='asis', echo = FALSE}
 if (exists("identifier", meta)) {
-  if (stringr::str_detect(meta$identifier, "^doi:")) {
-    meta$identifier <- paste0('<a href="https://dx.doi.org/', 
-      stringr::str_match(meta$identifier, "^doi:(.+)")[,2], '">', 
-      meta$identifier, '</a>')
-  }
+  # can be several identifiers
+  meta$identifier <- paste(stringr::str_replace(
+    unlist(meta$identifier), "^doi:(.+)$",
+    '<a href="https://dx.doi.org/\\1">doi:\\1</a>'), collapse = ", ")
   glue::glue_data(
     "- __Identifier__: {identifier}",
     .x = meta)

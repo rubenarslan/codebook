@@ -66,12 +66,16 @@ md.pattern <- function(x, plot = FALSE)
 #' md_pattern(bfi)
 #' md_pattern(bfi, omit_complete = FALSE, min_freq = 0.2)
 md_pattern <- function(data, omit_complete = TRUE, min_freq = 0.01) {
+  data <- as_plain_columns(data)
   for (i in seq_along(names(data))) {
     # mice::md.pattern coerces character/factor to NA
     if(!is.numeric(data[[i]])) {
-      data[[i]] <- as.numeric(as.factor(data[[i]]))
+      data[[i]] <- ifelse(is.na(data[[i]]), NA_real_, 1)
     }
   }
+  # make sure that variables don't clash with the columns that we add
+  reserved <- c("description", "var_miss", "n_miss")
+  names(data) <- make.unique(c(reserved, names(data)))[-seq_along(reserved)]
   if (sum(is.na(data)) == 0) {
     message("No missing values.")
   } else if (ncol(data) == 1) {
@@ -99,9 +103,12 @@ md_pattern <- function(data, omit_complete = TRUE, min_freq = 0.01) {
     md_pattern$description[nrow(md_pattern)] <- "Missing values per variable"
     md_pattern <- md_pattern[, c(ncol(md_pattern), 1:(ncol(md_pattern) - 1))]
 
-    other <- md_pattern[ md_pattern$n_miss / nrow(data) < min_freq, -1]
+    # the last row contains the totals, it's not a pattern and always shown
+    is_infrequent <- md_pattern$n_miss / nrow(data) < min_freq
+    is_infrequent[length(is_infrequent)] <- FALSE
+    other <- md_pattern[is_infrequent, -1]
     other_sums <- dplyr::summarise_all(other, sum)
-    md_pattern <- md_pattern[ md_pattern$n_miss / nrow(data) >= min_freq, ]
+    md_pattern <- md_pattern[!is_infrequent, ]
     md_pattern <- md_pattern[order(md_pattern$n_miss, decreasing = TRUE), ]
     if (other_sums$n_miss > 0) {
       other_sums$description <- paste0(nrow(other),
@@ -126,15 +133,7 @@ md_pattern <- function(data, omit_complete = TRUE, min_freq = 0.01) {
 #' survey <- data.frame(ended = c("2016-05-28 10:11:00", NA, "2016-05-30 11:18:28"))
 #' ended(survey = survey)
 ended <- function(survey, variable = "ended") {
-  if (length(survey) > 0) {
-    if (length(survey[, variable]) > 0) {
-      sum(!is.na(survey[, variable]))
-    } else {
-      0
-    }
-  } else {
-    0
-  }
+  sum(!is.na(survey[[variable]]))
 }
 
 #' How many surveys were expired?
@@ -169,9 +168,7 @@ modified <- function(survey, variable = "modified") {
 
 
 export_table <- function(df) {
-  if (knitr::is_latex_output()) {
-    knitr::kable(df)
-  } else if(requireNamespace("DT", quietly = TRUE)) {
+  if (output_supports_widgets() && requireNamespace("DT", quietly = TRUE)) {
     DT::formatSignif(DT::datatable(df,
                   filter = "top", extensions = 'Buttons',
                   escape = FALSE,
@@ -204,7 +201,9 @@ is_formr_survey <- function(results) {
 
 could_disclose_unique_values <- function(x) {
   disclosing <- FALSE
-  if (!is.numeric(x)) {
+  if (is.list(x)) {
+    disclosing <- TRUE # could contain anything
+  } else if (!is.numeric(x) && !all(is.na(x))) {
       if (stats::median(table(x)) == 1) {
       disclosing <- TRUE # most values are unique
     } else {
@@ -227,18 +226,59 @@ is_numeric_or_time_var <- function(x) {
     methods::is(x, "Timespan")
 }
 
-futureAssignToEnv <- function(name, value, env) {
-  expr <- substitute(value)
-  future::futureAssign(name, expr, envir = env, seed = TRUE, substitute = F)
+# deparse() returns several strings for long expressions
+deparse_to_string <- function(expr) {
+  paste(trimws(deparse(expr, width.cutoff = 500L)), collapse = " ")
 }
-# futureAssignOrFallback("blu", rnorm(1), x)
-# x$blu
-# futureAssignOrFallback("ble", rnorm(1), x)
-# x$ble
 
+# Some functions return vectors with additional structure, e.g. scale() returns a
+# matrix with one column, ts() a time series, and others named vectors. For our
+# purposes, these are ordinary variables, but the structure gets in the way when
+# we subset the variable or want to restore its attributes.
+as_plain_vector <- function(x) {
+  structural <- c("names", "dim", "dimnames", "tsp")
+  if (!is.atomic(x) || NCOL(x) > 1 ||
+      !any(structural %in% names(attributes(x)))) {
+    return(x)
+  }
+  if (stats::is.ts(x)) {
+    class(x) <- setdiff(class(x), "ts")
+  }
+  attributes(x)[structural] <- NULL
+  x
+}
 
-library(future)
-e <- new.env()
-e$a %<-% rnorm(1) %seed% TRUE
-e$b %<-% rnorm(1) %seed% TRUE
-e$a==e$b
+# Grouped data frames would be summarised by group, but a codebook describes the
+# whole dataset.
+as_plain_columns <- function(data) {
+  if (inherits(data, c("grouped_df", "rowwise_df"))) {
+    metadata <- metadata(data)
+    data <- dplyr::ungroup(data)
+    metadata(data) <- metadata
+  }
+  for (i in seq_along(data)) {
+    plain <- as_plain_vector(data[[i]])
+    if (!identical(attributes(plain), attributes(data[[i]]))) {
+      data[[i]] <- plain
+    }
+  }
+  data
+}
+
+# HTML markup works in HTML documents and in the flavours of Markdown that will
+# be turned into HTML later on (e.g. github_document)
+output_supports_html <- function() {
+  !isTRUE(getOption("knitr.in.progress")) || knitr::is_html_output()
+}
+
+# Interactive tables and scripts only work, if we directly produce an HTML
+# document. In other formats, knitr tries to take a screenshot or fails.
+output_supports_widgets <- function() {
+  !isTRUE(getOption("knitr.in.progress")) ||
+    knitr::is_html_output(excludes = c("markdown", "gfm", "epub", "epub2"))
+}
+
+# GitHub shows the content of script elements in Markdown documents as text
+keeps_script_tags <- function() {
+  !isTRUE(knitr::pandoc_to() %in% c("gfm", "markdown_github", "commonmark"))
+}

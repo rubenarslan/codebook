@@ -23,13 +23,24 @@ detect_scales <- function(data, quiet = FALSE) {
   # fit the pattern
   scale_stubs <- stringr::str_match(item_names, "(?i)^([a-z0-9_]+?)_?[0-9]+R?$")
   scales <- stats::na.omit(unique(scale_stubs[, 2]))
+  is_number <- vapply(data, function(x) is.numeric(x) || is.logical(x),
+                      logical(1))
   for (i in seq_along(scales)) {
     scale <- scales[i]
-    if (exists(scale, data)) {
-      items <- scale_stubs[which(scale_stubs[,2] == scale), 1]
-      agg <- rowMeans(data[, items], na.rm = FALSE)
-      corr <- stats::cor(agg, data[, scale], use = 'pairwise.complete.obs')
-      if (round(corr, 2) < 1) {
+    items <- scale_stubs[which(scale_stubs[,2] == scale), 1]
+    if (!scale %in% item_names) {
+      warning(scale, " items found, but no aggregate")
+    } else if (!all(is_number[c(scale, items)])) {
+      warning(scale, " items found, but the items or the aggregate are not",
+              " numeric")
+    } else if (length(items) > 1) { # e.g. age and age_2 do not form a scale
+      agg <- rowMeans(haven::zap_missing(as.data.frame(data)[, items]),
+                      na.rm = FALSE)
+      # there is no correlation if the aggregate doesn't vary
+      corr <- suppressWarnings(
+        stats::cor(agg, as.numeric(haven::zap_missing(data[[scale]])),
+                   use = 'pairwise.complete.obs'))
+      if (is.na(corr) || round(corr, 2) < 1) {
         warning(scale, " was not perfectly correlated with the mean of its",
                 " items. This can e.g. happen with reverse items. Please check",
                 " this, as it likely will mean that the reliability",
@@ -41,11 +52,7 @@ detect_scales <- function(data, quiet = FALSE) {
       if (!quiet) {
         message(paste(length(items), scale, "items connected to scale"))
       }
-    } else {
-      warning(scale, " items found, but no aggregate")
     }
   }
   data
 }
-
-

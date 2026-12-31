@@ -79,3 +79,33 @@ test_that("Multilevel reliabilities can be computed", {
   expect_equal(round(rels$BFIK_agree$multilevel_reliability$Rcn,3), 0)
 })
 
+
+test_that("Retest reliabilities compare the same person", {
+  skip_if_not_installed("psych")
+  set.seed(1)
+  n <- 50
+  trait <- rnorm(n)
+  occasion <- function(session, created) {
+    items <- replicate(3, trait[session] + rnorm(length(session), sd = 0.5))
+    x <- data.frame(session = session, created = as.POSIXct(created, tz = "UTC"),
+                    s_1 = items[, 1], s_2 = items[, 2], s_3 = items[, 3])
+    x$s <- rowMeans(items)
+    x
+  }
+  t1 <- occasion(1:n, "2020-01-01")
+  t2 <- occasion(sample(1:n), "2020-02-01")
+  retest <- function(x) {
+    x <- detect_scales(x, quiet = TRUE)
+    compute_reliabilities(x, "repeated_once")$s$retest_reliability$estimate
+  }
+  expected <- cor(t1$s, t2$s[match(t1$session, t2$session)])
+  expect_equivalent(retest(rbind(t1, t2)), expected)
+  # rows are not ordered by time
+  expect_equivalent(retest(rbind(t2, t1)), expected)
+  expect_equivalent(retest(dplyr::as_tibble(rbind(t1, t2))), expected)
+
+  # some responded only once
+  some <- t2[t2$session <= 40, ]
+  expect_equivalent(retest(rbind(t1, some)),
+                    cor(t1$s[1:40], some$s[match(1:40, some$session)]))
+})

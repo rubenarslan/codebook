@@ -57,3 +57,16 @@ test_that("attributes can be zapped", {
 })
 
 
+
+test_that("variables that look like scales, but aren't, don't cause errors", {
+  # a single item
+  x <- data.frame(age = 1:5, age_2 = 2:6)
+  expect_silent(expect_identical(detect_scales(x), x))
+  # not numeric
+  x <- data.frame(name = letters[1:3], name_1 = letters[1:3],
+                  name_2 = letters[1:3])
+  expect_warning(expect_identical(detect_scales(x), x), "not numeric")
+  # no variance
+  x <- data.frame(x = c(1, 1), x_1 = c(1, 1), x_2 = c(1, 1))
+  expect_warning(detect_scales(x, quiet = TRUE), "not perfectly correlated")
+})

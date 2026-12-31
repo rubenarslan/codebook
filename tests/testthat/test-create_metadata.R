@@ -39,3 +39,8 @@ test_that("list to dict and back", {
   expect_equal(dict_to_list(list_to_dict(labels)), labels)
 })
 
+
+test_that("list to dict without any labels", {
+  expect_identical(list_to_dict(list(a = NULL, b = NULL)),
+                   dplyr::tibble(variable = c("a", "b"), label = NA_character_))
+})
