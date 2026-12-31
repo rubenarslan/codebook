@@ -54,7 +54,7 @@ codebook_table <- function(results, unique_values = FALSE,
 }
 
 summarise_unique_values <- function(x, max_unique_values) {
-  if (is.list(x)) {
+  if (is.list(x) || isS4(x)) {
     return(NA_character_)
   }
   is_range <- is_numeric_or_time_var(x) && !has_labels(x)
@@ -65,7 +65,9 @@ summarise_unique_values <- function(x, max_unique_values) {
   if (length(x) == 0) {
     NA_character_
   } else if (is_range) {
-    paste(unique(as.character(range(x))), collapse = " - ")
+    limits <- x[c(1, length(x))] # is sorted, range() would lose the class of times
+    limits <- if (is.numeric(x)) as.character(limits) else trimws(format(limits))
+    paste(unique(limits), collapse = " - ")
   } else {
     if (haven::is.labelled(x)) {
       x <- vctrs::vec_data(x)
@@ -109,12 +111,47 @@ unpack_haven_meta <- function(attribs) {
 
 # Attributes can be anything, but only single values fit in a table cell. We
 # collapse longer vectors (e.g. the SPSS na_values) and drop what cannot be shown
-# (e.g. functions, matrices). Lists are kept, because they are flattened later.
-as_table_cells <- function(x) {
-  x <- purrr::keep(x, ~ is.list(.) ||
-                     (is.atomic(.) && length(.) > 0 && is.null(dim(.))))
-  purrr::map_if(x, ~ is.atomic(.) && length(.) > 1,
-                ~ paste(as.character(.), collapse = ", "))
+# (e.g. functions, matrices). Named lists are kept, because each element gets its
+# own column, unless keep_lists is FALSE.
+as_table_cells <- function(x, keep_lists = TRUE) {
+  cells <- lapply(x, function(cell) {
+    if (keep_lists && is.list(cell) && !is.null(names(cell)) &&
+        all(nzchar(names(cell)))) {
+      cell
+    } else {
+      as_text(cell)
+    }
+  })
+  cells[!vapply(cells, is.null, logical(1))]
+}
+
+# Turn whatever there is into a single string, NULL if this is not possible
+as_text <- function(x) {
+  if (is.list(x)) {
+    x <- unlist(lapply(x, as_text))
+  }
+  if (!is.atomic(x) || length(x) == 0 || !is.null(dim(x))) {
+    NULL
+  } else if (length(x) == 1) {
+    as.character(x) # without a name, it would be mistaken for the attribute's name
+  } else if (is.null(names(x))) {
+    paste(as.character(x), collapse = ", ")
+  } else {
+    is_named <- !names(x) %in% c("", NA)
+    paste0(ifelse(is_named, paste0(names(x), " = "), ""), as.character(x),
+           collapse = ", ")
+  }
+}
+
+# formr and others keep the response options in the item's attributes. We only need
+# them, if there are no value labels, and can only show them, if they are simple.
+choices_to_labels <- function(choices) {
+  is_simple <- length(choices) > 0 && !is.null(names(choices)) &&
+    all(vapply(choices, function(x) is.atomic(x) && length(x) == 1, logical(1)))
+  if (is_simple) {
+    paste(paste0(names(choices), ". ", vapply(choices, as.character, "")),
+          collapse = ",\n")
+  }
 }
 
 attribute_summary <- function(var) {
@@ -139,15 +176,16 @@ attribute_summary <- function(var) {
       }
     }
   }
+  if (exists("value.labels", x) && !exists("levels", x) &&
+      !exists("labels", x)) {
+    # as set by foreign::read.spss()
+    x$labels <- x$value.labels
+    x$value.labels <- NULL
+  }
   if (exists("levels", x)) {
     x$value_labels <- paste(paste0(seq_len(length(x$levels)), ". ", x$levels),
                             collapse = ",\n")
     x$levels <- NULL
-    # remove extremely deep qualtrics choices attributes
-    if (exists("item", x) && exists("choices", x$item)
-        && exists("variableName", x$item$choices[[1]])) {
-      x$item$choices <- NULL
-    }
   } else if (exists("labels", x)) {
     if (!is.null(names(x$labels))) {
       x$value_labels <- paste(paste0(x$labels, ". ", names(x$labels)),
@@ -156,9 +194,12 @@ attribute_summary <- function(var) {
       x$value_labels <- paste(x$labels, collapse = ",\n")
     }
     x$labels <- NULL
-    if (exists("item", x) && exists("choices", x$item)) {
-      x$item$choices <- NULL
+  }
+  if (exists("item", x) && exists("choices", x$item)) {
+    if (!exists("value_labels", x)) {
+      x$value_labels <- choices_to_labels(x$item$choices)
     }
+    x$item$choices <- NULL
   }
 
   if (exists("item", x) && exists("name", x$item)) {
@@ -169,12 +210,14 @@ attribute_summary <- function(var) {
   }
   # e.g. named vectors, scale(), and ts()
   x[c("names", "dim", "dimnames", "tsp")] <- NULL
+  # e.g. the attribute item is a list, which can contain a list itself
   x <- as_table_cells(purrr::flatten(as_table_cells(x)))
-  x <- purrr::flatten_dfr(x)
-  if (ncol(x) == 0) {
-    x <- data.frame(label = NA_character_, stringsAsFactors = FALSE)
+  x <- as_table_cells(purrr::flatten(x), keep_lists = FALSE)
+  if (length(x) == 0) {
+    return(data.frame(label = NA_character_, stringsAsFactors = FALSE))
   }
-  dplyr::mutate_all(x, as.character)
+  names(x) <- make.unique(names(x))
+  tibble::as_tibble(x)
 }
 
 #' Define skimmers for haven_labelled variables
@@ -272,9 +315,17 @@ skim_codebook <- function(data, ...) {
 }
 
 coerce_skimmed_summary_to_character <- function(df) {
+  # Each value is formatted separately, because they belong to different variables.
+  # Otherwise, one tiny or huge value would determine the format of all others.
   format_digits <- function(x) {
-    # format(x, digits = getOption("digits"))
-    ifelse(is.na(x), NA_character_, format(x, digits = 2))
+    x <- as.numeric(x)
+    is_small <- !is.na(x) & abs(x) < 1
+    x <- ifelse(is_small, signif(x, 2), round(x, 2))
+    x <- vapply(x, function(value) {
+      is_extreme <- value != 0 && (abs(value) < 1e-4 || abs(value) >= 1e15)
+      format(value, digits = 15, scientific = isTRUE(is_extreme))
+    }, character(1))
+    ifelse(x %in% c("NA", "NaN"), NA_character_, x)
   }
   as_character <- function(x) {
     as.character(x)

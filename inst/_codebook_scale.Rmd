@@ -10,12 +10,11 @@ if (exists("testing", inherits = FALSE)) {
 	scale_info <- list(scale_item_names = c("bla1", "bla2", "bla3R"))
 }
 html_scale_name <- recursive_escape(scale_name)
-names(items) <- recursive_escape(names(items))
 scale_info <- recursive_escape(attributes(scale))
 ```
 
 `r indent`## Scale: `r html_scale_name` {#`r safe_name` .tabset}
-`r paste0('<a name="', scale_info$scale_item_names, '"></a>', collapse = '', sep = '')`
+`r paste0('<a name="', safe_name(attributes(scale)$scale_item_names), '"></a>', collapse = '', sep = '')`
 
 `r indent`### Overview {#`r safe_name`_likert}
 
@@ -74,8 +73,5 @@ for (i in seq_along(reliabilities)) {
 
 `r indent`### Summary statistics {#`r safe_name`_summary}
 ```{r summary}
-for (i in seq_along(names(items))) {
-  attributes(items[[i]]) = recursive_escape(attributes(items[[i]]))
-}
 escaped_table(codebook_table(items))
 ```

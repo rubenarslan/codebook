@@ -381,7 +381,8 @@ metadata_list <- function(results, only_existing = TRUE) {
 
         x$data_summary <- skim_to_wide_labelled(results[[var]])
         x$data_summary$skim_variable <- NULL
-        if (!exists("value", x)) {
+        # there are several rows for e.g. lists and matrices
+        if (!exists("value", x) && nrow(x$data_summary) == 1) {
           x$value <- switch(x$data_summary$data_type,
                             character = "text",
                             numeric = "Number",

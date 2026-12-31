@@ -36,8 +36,7 @@ detect_missing <- function(data, only_labelled = TRUE,
   }
   for (i in seq_along(vars)) {
     var <- vars[i]
-    if (is.numeric(data[[ var ]]) && any(!is.na(data[[ var ]])) &&
-        !inherits(data[[ var ]], "integer64")) { # can't contain tagged NAs
+    if (can_have_missing_codes(data[[ var ]])) {
 
       labels <- attributes(data[[var]])$labels
       # comparisons don't work for all labelled_spss vectors
@@ -149,6 +148,14 @@ detect_missing <- function(data, only_labelled = TRUE,
             free_na_tags <- setdiff(free_na_tags, haven::na_tag(used))
           }
         }
+        if (!use_labelled_spss &&
+            length(potential_missing_values) > length(free_na_tags)) {
+          # e.g. a range of SPSS missing values
+          warning("There are too many different missing values in ", var,
+                  ". Only ", length(free_na_tags), " can be told apart.")
+          has_label <- potential_missing_values %in% labels
+          potential_missing_values <- potential_missing_values[order(!has_label)]
+        }
 
         for (i in seq_along(potential_missing_values)) {
           miss <- potential_missing_values[i]
@@ -187,9 +194,10 @@ detect_missing <- function(data, only_labelled = TRUE,
         }
         if (use_labelled_spss) {
           labels <- attributes(data[[var]])$labels
-          if (is.null(labels)) {
+          if (is.null(labels) && length(potential_missing_values) > 0) {
             labels <- potential_missing_values
-            names(labels) <- "autodetected unlabelled missing"
+            names(labels) <- rep("autodetected unlabelled missing",
+                                 length(labels))
           }
           attribs_old <- attributes(data[[var]])
           data[[var]] <- haven::labelled_spss(data[[var]],
@@ -238,6 +246,13 @@ detect_missings <- function(data, only_labelled_missings = TRUE,
                 "We renamed this function so as not to incorrectly pluralise
 the word 'missing'.")
   detect_missing(data, only_labelled = only_labelled_missings, ...)
+}
+
+# Only plain numbers can have missing codes, but is.numeric() is also TRUE for
+# others (e.g. lubridate periods). 64-bit integers can't be turned into tagged NAs.
+can_have_missing_codes <- function(x) {
+  is.numeric(x) && !isS4(x) && !inherits(x, "integer64") &&
+    is.atomic(vctrs::vec_data(x)) && any(!is.na(x))
 }
 
 # Is a value defined as missing by the labelled_spss vector x?

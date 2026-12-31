@@ -49,3 +49,23 @@ test_that("the interactive browsers know the dataset", {
     })
   }
 })
+
+test_that("the browsers work if there is nothing in the global environment", {
+  expect_length(find_dfs_in_environment(new.env(), required = FALSE), 0)
+  expect_error(find_dfs_in_environment(new.env()), "No data frames")
+  env <- list2env(list(b = data.frame(), a = data.frame(), c = 1))
+  expect_setequal(find_dfs_in_environment(env), c("a", "b"))
+
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("miniUI")
+  skip_if_not_installed("rstudioapi")
+  old <- options(shiny.testmode = TRUE)
+  global <- as.list(globalenv())
+  rm(list = names(global), envir = globalenv())
+  on.exit({
+    options(old)
+    list2env(global, globalenv())
+  })
+  expect_s3_class(label_browser(codebook::bfi, viewer = NULL), "shiny.appobj")
+  expect_s3_class(codebook_browser(codebook::bfi, viewer = NULL), "shiny.appobj")
+})

@@ -181,8 +181,14 @@ export_table <- function(df) {
                   )), intersect(names(df), c("complete_rate",
                                                  "mean", "sd")))
   } else {
-    knitr::kable(df)
+    markdown_table(df)
   }
+}
+
+# Partials are written in Markdown, so tables have to be in Markdown too, even if
+# another format is the default (e.g. kableExtra and bookdown change it).
+markdown_table <- function(df, ...) {
+  knitr::kable(df, format = "markdown", ...)
 }
 
 is_attribute_set <- function(attribute, data) {
@@ -222,13 +228,34 @@ could_disclose_unique_values <- function(x) {
 
 is_numeric_or_time_var <- function(x) {
   is.numeric(x) ||
-    inherits(x, c("POSIXt", "POSIXct", "POSIXlt", "Date")) ||
+    inherits(x, c("POSIXt", "POSIXct", "POSIXlt", "Date", "difftime")) ||
     methods::is(x, "Timespan")
 }
 
-# deparse() returns several strings for long expressions
-deparse_to_string <- function(expr) {
+# Turn the code for an argument into a name. deparse() returns several strings for
+# long expressions. If a function is called via do.call() or rlang::exec(), there is
+# no code, but only the data themselves. They must not end up in a codebook.
+deparse_to_string <- function(expr, fallback = "data") {
+  if (contains_data(expr)) {
+    return(fallback)
+  }
   paste(trimws(deparse(expr, width.cutoff = 500L)), collapse = " ")
+}
+
+# Code consists of symbols, calls, and single values such as 1 or "a"
+contains_data <- function(expr) {
+  if (is.call(expr) || is.pairlist(expr)) {
+    for (i in seq_along(expr)) {
+      # empty arguments as in data[1:3, ] are fine
+      if (!identical(expr[[i]], quote(expr = )) && contains_data(expr[[i]])) {
+        return(TRUE)
+      }
+    }
+    return(FALSE)
+  }
+  !(is.symbol(expr) || is.null(expr) ||
+      (is.atomic(expr) && length(expr) <= 1) ||
+      inherits(expr, "srcref"))
 }
 
 # Some functions return vectors with additional structure, e.g. scale() returns a
@@ -272,9 +299,10 @@ output_supports_html <- function() {
 }
 
 # Interactive tables and scripts only work, if we directly produce an HTML
-# document. In other formats, knitr tries to take a screenshot or fails.
+# document. Otherwise (also outside of documents), knitr tries to take a screenshot
+# or fails.
 output_supports_widgets <- function() {
-  !isTRUE(getOption("knitr.in.progress")) ||
+  isTRUE(getOption("knitr.in.progress")) &&
     knitr::is_html_output(excludes = c("markdown", "gfm", "epub", "epub2"))
 }
 

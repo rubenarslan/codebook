@@ -9,10 +9,15 @@ likert_from_items(items)
 \arguments{
 \item{items}{a data frame of items composing one scale}
 }
+\value{
+a \code{\link[likert:likert]{likert::likert()}} object or \code{NULL}, if there are fewer than two different
+responses
+}
 \description{
 Pass a data.frame containing several items composing one scale, get a
 \code{\link[likert:likert]{likert::likert()}} object, which you can plot.
-Intelligently makes use of labels and value labels if present.
+Intelligently makes use of labels and value labels if present. If some items were
+reversed (see \code{\link[=reverse_labelled_values]{reverse_labelled_values()}}), the plot shows the original responses.
 }
 \examples{
 data("bfi", package = "codebook")

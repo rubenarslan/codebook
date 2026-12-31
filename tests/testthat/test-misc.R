@@ -175,3 +175,18 @@ test_that("data description works with list columns", {
   x <- dplyr::tibble(a = c(1, NA, 3), b = list(1, 2, NA))
   expect_match(data_description_default(x), "1 rows have no missing values")
 })
+
+test_that("names never contain the data", {
+  name <- function(x) { deparse_to_string(substitute(x), "fallback") }
+  mine <- data.frame(id = c("secret-1", "secret-2"))
+  expect_identical(name(mine), "mine")
+  expect_identical(name(mine[1:2, ]), "mine[1:2, ]")
+  expect_identical(name(subset(mine, id == "a", select = NULL)),
+                   'subset(mine, id == "a", select = NULL)')
+  expect_match(name(lapply(mine, function(x) { x })), "lapply")
+  expect_identical(do.call(name, list(mine)), "fallback")
+  expect_identical(do.call(name, list(mine$id)), "fallback")
+  expect_identical(do.call(name, list(mine), quote = TRUE), "fallback")
+  expect_identical(eval(bquote(name(subset(.(mine), id == "a")))), "fallback")
+  expect_identical(rlang::exec(name, mine), "fallback")
+})

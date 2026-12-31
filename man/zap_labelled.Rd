@@ -11,4 +11,7 @@ zap_labelled(x)
 }
 \description{
 Modelled on \code{\link[haven:zap_labels]{haven::zap_labels()}}, zaps labelled class (not other attributes).
+Like there, user-defined missing values (see \code{\link[haven:labelled_spss]{haven::labelled_spss()}}) are turned
+into regular missing values, because they would be mistaken for valid values
+without this class.
 }

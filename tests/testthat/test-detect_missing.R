@@ -301,3 +301,44 @@ test_that("tags that are already used in labels are not used again", {
   expect_identical(haven::na_tag(x), c(NA, NA, "b"))
   expect_identical(haven::na_tag(attributes(x)$labels), c("a", "b"))
 })
+
+test_that("missing ranges work without value labels", {
+  x <- data.frame(age = haven::labelled_spss(c(20, 30, 98), na_range = c(97, 99)))
+  expect_silent(spss <- detect_missing(x, use_labelled_spss = TRUE))
+  expect_identical(is.na(spss$age), c(FALSE, FALSE, TRUE))
+  expect_equal(attributes(spss$age)$na_range, c(97, 99))
+
+  x <- data.frame(age = haven::labelled_spss(c(20, 98, 99), na_values = 98:99 + 0))
+  expect_silent(spss <- detect_missing(x, use_labelled_spss = TRUE))
+  expect_identical(is.na(spss$age), c(FALSE, TRUE, TRUE))
+  expect_false(anyNA(names(attributes(spss$age)$labels)))
+})
+
+test_that("labelled codes are kept apart, if there are too many missing codes", {
+  x <- data.frame(x = haven::labelled_spss(
+    c(1:5, 70:99) + 0, c(low = 1, refused = 99), na_range = c(70, 99)))
+  expect_warning(x <- detect_missing(x)$x, "Only 26 can be told apart")
+  expect_equal(sum(is.na(x)), 30)
+  refused <- haven::na_tag(attributes(x)$labels)[2]
+  expect_false(is.na(refused))
+  expect_identical(which(haven::na_tag(x) == refused), 35L)
+})
+
+test_that("columns that are not plain numbers are ignored", {
+  x <- data.frame(x = c(1, 2, 3))
+  x$matrix <- cbind(1:3, 4:6) + 0
+  x$number <- structure(list(a = 1:3), class = c("not_a_number", "vctrs_rcrd",
+                                                 "vctrs_vctr"))
+  registerS3method("is.numeric", "not_a_number", function(x) TRUE)
+  expect_identical(detect_missing(x["number"]), x["number"])
+  expect_identical(detect_missing(x["matrix"]), x["matrix"])
+
+  skip_if_not_installed("lubridate")
+  x$period <- lubridate::minutes(1:3)
+  x$duration <- lubridate::dminutes(1:3)
+  x$interval <- lubridate::interval(as.Date("2020-01-01"), as.Date("2020-01-02"))
+  expect_silent(checked <- detect_missing(x, only_labelled = FALSE))
+  expect_identical(checked$period, x$period)
+  expect_identical(checked$duration, x$duration)
+  expect_identical(checked$interval, x$interval)
+})

@@ -109,11 +109,33 @@ test_that("labels still fit the reversed values", {
   expect_equal(attributes(reversed)$labels, c(high = 1, low = 5, mid = 3))
   expect_equal(as.character(as_factor(reversed)), as.character(as_factor(x)))
 
-  # values outside the labelled range
-  x <- haven::labelled(c(1, 2, 7), c(a = 1, b = 2, c = 3, d = 4))
+  # values outside the labelled range, not all values are labelled
+  x <- haven::labelled(c(1, 2, 7), c(a = 1, b = 2, c = 4))
   expect_warning(reversed <- reverse_labelled_values(x), "outside")
   expect_equal(vctrs::vec_data(reversed), c(7, 6, 1))
-  expect_equal(attributes(reversed)$labels, c(a = 7, b = 6, c = 5, d = 4))
+  expect_equal(attributes(reversed)$labels, c(a = 7, b = 6, c = 4))
+})
+
+test_that("stray values don't affect how fully labelled items are reversed", {
+  labels <- c(a = 1, b = 2, c = 3, d = 4, e = 5)
+  reverse <- function(x) {
+    expect_warning(reversed <- reverse_labelled_values(
+      haven::labelled(x, labels)), "outside")
+    expect_equal(attributes(reversed)$labels,
+                 c(a = 5, b = 4, c = 3, d = 2, e = 1))
+    vctrs::vec_data(reversed)
+  }
+  expect_equal(reverse(c(1, 2, 3, 4, 9)), c(5, 4, 3, 2, 9))
+  expect_equal(reverse(c(1, 2, 3, 4, 5, 99, NA)), c(5, 4, 3, 2, 1, 99, NA))
+  expect_equal(reverse(c(1, 2, 3, 4, -1)), c(5, 4, 3, 2, -1))
+})
+
+test_that("valid values are not turned into missing values", {
+  # 5 would be reversed to 4
+  x <- haven::labelled_spss(1:8 + 0, stats::setNames(1:8 + 0, letters[1:8]),
+                            na_values = 4)
+  expect_warning(reversed <- reverse_labelled_values(x), "defined as missing")
+  expect_identical(reversed, x)
 })
 
 test_that("user-defined missing values are not reversed", {
@@ -129,4 +151,19 @@ test_that("reversing works without any responses", {
   expect_warning(reversed <- reverse_labelled_values(c(NA_real_, NA_real_)),
                  "outside")
   expect_identical(reversed, c(NA_real_, NA_real_))
+})
+
+test_that("warnings don't contain the data", {
+  expect_warning(do.call(reverse_labelled_values, list(c(11, 12, 17))),
+                 "^x: There are values outside")
+})
+
+test_that("labels for a part of the scale don't determine the range", {
+  for (labels in list(c(`not at all` = 1, hardly = 2), c(a = 6, b = 7),
+                      c(a = 3, b = 4, c = 5))) {
+    expect_warning(reversed <- reverse_labelled_values(
+      haven::labelled(1:7 + 0, labels)), "outside")
+    expect_equal(vctrs::vec_data(reversed), 7:1)
+    expect_equal(attributes(reversed)$labels, 8 - labels)
+  }
 })

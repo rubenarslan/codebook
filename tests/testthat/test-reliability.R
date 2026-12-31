@@ -109,3 +109,47 @@ test_that("Retest reliabilities compare the same person", {
   expect_equivalent(retest(rbind(t1, some)),
                     cor(t1$s[1:40], some$s[match(1:40, some$session)]))
 })
+
+test_that("Only finished rows count for retest reliabilities", {
+  skip_if_not_installed("psych")
+  set.seed(1)
+  users <- letters[1:20]
+  trait <- stats::setNames(rnorm(20), users)
+  answer <- function(session) {
+    replicate(3, trait[session] + rnorm(length(session), sd = 0.4))
+  }
+  occasion <- function(session, day, items, finished = TRUE) {
+    created <- as.POSIXct("2020-01-01", tz = "UTC") + day * 86400
+    ended <- rep(created + 60, length.out = length(session))
+    ended[!finished] <- NA
+    data.frame(session = session, created = created, ended = ended,
+               s_1 = items[, 1], s_2 = items[, 2], s_3 = items[, 3])
+  }
+  first <- occasion(users, 1, answer(users))
+  second <- occasion(users, 9, answer(users))
+  # started, but only finished on another day
+  abandoned <- occasion(c("a", "b"), c(0, 5), matrix(c(9, -9, 9, -9, NA, NA), 2))
+  abandoned$ended <- as.POSIXct(NA)
+  unidentified <- occasion(c(NA, NA), c(1, 2), matrix(c(-20, 20), 2, 3))
+
+  retest <- function(x) {
+    x$s <- rowMeans(x[, c("s_1", "s_2", "s_3")])
+    x <- detect_scales(x, quiet = TRUE)
+    compute_reliabilities(x, "repeated_once")$s$retest_reliability
+  }
+  expected <- cor(rowMeans(first[, 4:6]), rowMeans(second[, 4:6]))
+  expect_equivalent(retest(rbind(first, second))$estimate, expected)
+  expect_warning(result <- retest(rbind(first, second, abandoned, unidentified)),
+                 NA)
+  expect_equivalent(result$estimate, expected)
+  expect_equivalent(result$parameter, 18)
+
+  # the end was not recorded
+  unknown <- rbind(first, second)
+  unknown$ended <- NA
+  expect_equivalent(retest(unknown)$estimate, expected)
+
+  third <- occasion(users, 20, answer(rev(users)))
+  expect_warning(result <- retest(rbind(first, second, third)), "more than twice")
+  expect_equivalent(result$estimate, expected)
+})

@@ -14,8 +14,11 @@ reverse_labelled_values(x)
 return the labelled vector with the underlying values having been reversed
 }
 \description{
-Reverse labelled values
-reverse the underlying values for a numeric \code{\link[haven:labelled]{haven::labelled()}} vector while keeping the labels correct
+If there is a label for each value from the lowest to the highest, and the responses
+don't continue directly below or above, other values (e.g. 99) are not reversed.
+Otherwise, the lowest and the highest value have to be part of
+the labels or the responses. Missing values, including user-defined missing values
+(\code{\link[haven:labelled_spss]{haven::labelled_spss()}}), are not reversed.
 }
 \examples{
 x <- haven::labelled(rep(1:3, each = 3), c(Bad = 1, Good = 5))

@@ -415,7 +415,8 @@ title: Codebook
 ---
 
 ```{r}
-x <- data.frame(x = haven::labelled(c(1, 2, 2), c(no = 1, yes = 2)))
+x <- data.frame(x = haven::labelled(c(1, 2, 2), c(no = 1, yes = 2)),
+                missing = c(1, NA, 3))
 codebook::codebook(x)
 ```", "codebook.Rmd")
   render <- function(format) {
@@ -429,9 +430,148 @@ codebook::codebook(x)
   expect_match(md, "no,<br>2. yes", fixed = TRUE)
   expect_failure(expect_match(md, "<script", fixed = TRUE))
   expect_match(md, "schema.org", fixed = TRUE)
+  expect_match(md, "Missing values per variable", fixed = TRUE)
+  expect_error(render("md_document"), NA)
 
   # line breaks would have separated the row
   tex <- readLines(render("latex_document"))
   expect_true(any(grepl("1. no, 2. yes", tex)))
   expect_failure(expect_match(paste(tex, collapse = "\n"), "schema.org"))
+})
+
+test_that("Tables are not affected by other table formats", {
+  dir <- setup_tmpdir()
+  # e.g. set by kableExtra or bookdown
+  old <- options(knitr.table.format = "latex")
+  on.exit({
+    options(old)
+    unlink(dir, recursive = TRUE)
+  })
+  x <- data.frame(x = 1:2)
+  attributes(x$x)$label <- "R&D < 5"
+  expect_silent(md <- codebook_wrap("codebook(x)"))
+  expect_match(md, "|R&amp;D &lt; 5", fixed = TRUE)
+  expect_failure(expect_match(md, "tabular", fixed = TRUE))
+})
+
+test_that("Tables are not interactive outside of documents", {
+  # used to show an error, if webshot was not installed
+  expect_s3_class(export_table(data.frame(x = 1)), "knitr_kable")
+})
+
+test_that("All columns except the name can be omitted", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  columns <- names(codebook_table(iris))
+  expect_silent(md <- codebook_wrap(
+    "compact_codebook(iris, exclude_from_metadata_table = columns)"))
+  expect_match(md, "#Species", fixed = TRUE)
+})
+
+test_that("The data don't end up in the codebook as its name", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  mine <- data.frame(age = c(23, 31, 45), id = paste0("secret", 1:3))
+  for (fun in c("codebook", "compact_codebook")) {
+    expect_silent(md <- codebook_wrap(paste0("do.call(", fun, ", list(mine))")))
+    expect_failure(expect_match(md, "secret"))
+    expect_match(md, "\"name\": \"results\"", fixed = TRUE)
+  }
+  expect_failure(expect_match(list.files("figure"), "secret"))
+})
+
+test_that("Single items are named after the code", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  data("bfi", package = "codebook")
+  expect_silent(md <- codebook_wrap(
+    "codebook_component_single_item(bfi$BFIK_open_1)"))
+  expect_match(md, "## bfi$BFIK_open_1 {#bfi_BFIK_open_1", fixed = TRUE)
+  expect_silent(md <- codebook_wrap(
+    "codebook_component_single_item(bfi$BFIK_open_1, 'Name')"))
+  expect_match(md, "## Name {#Name", fixed = TRUE)
+})
+
+test_that("Codebooks work after detecting missing values without labels", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  spss <- data.frame(
+    age = haven::labelled_spss(c(20, 30, 40, 999, NA), na_values = 999),
+    mood = haven::labelled_spss(c(1, 2, 98, 99, 1), c(low = 1, high = 2),
+                                na_values = c(98, 99)))
+  spss <- detect_missing(spss)
+  expect_silent(md <- codebook_wrap(paste0("codebook(spss", only_details)))
+  expect_equal(stringr::str_count(md, "2 missing values."), 2)
+  expect_equal(stringr::str_count(md, "Missing value types"), 2)
+})
+
+test_that("Infinite values and identical responses don't stop the codebook", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  x <- data.frame(log = log(c(0, 1, 0, 1)), symptom_1 = 0, symptom_2 = 0)
+  x$symptom <- aggregate_and_document_scale(x[, c("symptom_1", "symptom_2")])
+  md <- codebook_wrap(paste0("codebook(x, reliabilities = list()", only_details))
+  expect_match(md, "## log {#log", fixed = TRUE)
+  expect_match(md, "Scale: symptom", fixed = TRUE)
+})
+
+test_that("Surveys with abandoned attempts were not repeated", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  created <- as.POSIXct("2020-01-01", tz = "UTC") + 86400 * 0:4
+  survey <- data.frame(session = c("a", "a", "b", "c", "d"), created = created,
+                       modified = created + 60, ended = created + 60,
+                       expired = as.POSIXct(NA), mood = 1:5)
+  survey$ended[1] <- NA
+  expect_silent(md <- codebook_wrap("codebook(survey, metadata_table = FALSE)"))
+  expect_match(md, "This survey was not repeated")
+
+  # nobody finished, read from a CSV file
+  survey$ended <- NA
+  expect_silent(md <- codebook_wrap("codebook(survey, metadata_table = FALSE)"))
+  expect_match(md, "0 completed rows")
+})
+
+test_that("Metadata can't break out of HTML", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  x <- data.frame(x = 1:3)
+  attributes(x$x)$label <- "See <!-- <script> in the form"
+  metadata(x)$identifier <- c("doi:10.1/x\" onmouseover=\"alert(1)",
+                              "doi:10.1/a", NA, "other")
+  expect_silent(md <- codebook_wrap("compact_codebook(x)"))
+  expect_failure(expect_match(md, "\"alert(1)\">", fixed = TRUE))
+  expect_match(md, "/10.1/x%22 onmouseover=%22alert(1)\">", fixed = TRUE)
+  expect_match(md, "<a href=\"https://dx.doi.org/10.1/a\">doi:10.1/a</a>, other",
+               fixed = TRUE)
+  json <- stringr::str_match(
+    md, "(?s)<script type=\"application/ld\\+json\">(.+?)</script>")[, 2]
+  expect_failure(expect_match(json, "<", fixed = TRUE))
+  json <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  expect_identical(json$variableMeasured[[1]]$description,
+                   "See <!-- <script> in the form")
+})
+
+test_that("Factor levels are not shortened after escaping them", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  x <- data.frame(x = factor(c("<18", "<18", "R&D")))
+  expect_silent(md <- codebook_wrap("codebook_component_single_item(x$x, 'x')"))
+  expect_match(md, "&lt;18: 2, R&amp;D: 1", fixed = TRUE)
 })

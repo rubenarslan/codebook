@@ -22,7 +22,13 @@ the following attributes:
 format.spss, format.sas, format.stata, label, labels, na_values, na_range,
 display_width, haven_meta (the last contains formats and widths in haven 2.6.0
 and newer). Other attributes, such as factor levels and the class of dates, are
-kept. If the labels are zapped, the haven_labelled class is removed too.
+kept.
+}
+\details{
+If \code{labels} are zapped, the haven_labelled class is removed too, and
+user-defined missing values (see \code{\link[haven:labelled_spss]{haven::labelled_spss()}}) are turned into regular
+missing values. The labels that formr stores in the attribute \code{item} are zapped
+together with \code{label} and \code{labels}.
 }
 \examples{
 bfi <- data.frame(matrix(data = rnorm(300), ncol = 3))

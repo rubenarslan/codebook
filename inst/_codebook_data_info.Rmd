@@ -59,9 +59,14 @@ if (exists("url", meta)) {
 ```{r results='asis', echo = FALSE}
 if (exists("identifier", meta)) {
   # can be several identifiers
-  meta$identifier <- paste(stringr::str_replace(
-    unlist(meta$identifier), "^doi:(.+)$",
-    '<a href="https://dx.doi.org/\\1">doi:\\1</a>'), collapse = ", ")
+  identifiers <- as.character(stats::na.omit(unlist(meta$identifier)))
+  is_doi <- stringr::str_detect(identifiers, "^doi:.")
+  # quotes would end the attribute
+  links <- stringr::str_replace_all(stringr::str_sub(identifiers, 5), 
+                                    c('"' = "%22", "'" = "%27"))
+  identifiers[is_doi] <- paste0('<a href="https://dx.doi.org/', links, '">', 
+                                identifiers, '</a>')[is_doi]
+  meta$identifier <- paste(identifiers, collapse = ", ")
   glue::glue_data(
     "- __Identifier__: {identifier}",
     .x = meta)
@@ -82,7 +87,7 @@ if (exists("creator", meta)) {
     if (is.list(x)) paste(names(x), x, sep = ": ", collapse = ", ")
     else x
   })
-  knitr::kable(tibble::enframe(creator))
+  markdown_table(tibble::enframe(creator))
 }
 ```
 
@@ -97,7 +102,7 @@ if(length(meta)) {
     else if (length(x) > 1) paste(x, collapse = ", ")
     else as.character(x)
   })
-  knitr::kable(tibble::enframe(remaining))
+  markdown_table(tibble::enframe(remaining))
 }
 ```
 

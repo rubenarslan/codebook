@@ -9,6 +9,12 @@
 #' called during codebook generation.
 #' If you do plan to do that, you can pass the results of this operation to the codebook function.
 #'
+#' Retest reliabilities (`survey_repetition = "repeated_once"`) are the correlation
+#' between the first and the second time that somebody, as identified by the variable
+#' `session`, responded. If there is a variable `ended`, only rows of people who
+#' finished the survey are used. If there is a variable `created`, it determines the
+#' order, otherwise the order of the rows does.
+#'
 #' @param results a formr results table with attributes set on items and scales
 #' @param survey_repetition defaults to "single". Can also be "repeated_once" or "repeated_many"
 #' @param use_psych deprecated. Previously allowed switching to the rosetta
@@ -33,7 +39,7 @@ compute_reliabilities <- function(results, survey_repetition = "single",
     scale_info <- attributes(results[[var]])
     if (!is.null(scale_info) && exists("scale_item_names", scale_info)) {
       reliabilities[[ var ]] %<-% {
-        id_vars <- c("session", "created")
+        id_vars <- c("session", "created", "ended")
         id_vars <- intersect(id_vars, vars)
         scale_info$scale_item_names <- unname(scale_info$scale_item_names)
         items <- dplyr::select(results,
@@ -101,8 +107,18 @@ compute_appropriate_reliability <- function(scale_name, scale_info,
            "rows need to reflect the earlier measurement occasion, so that ",
            "retest statistics can be computed")
     }
+    # unfinished rows are not a measurement occasion, e.g. if somebody started,
+    # but then only responded on the next day
+    results <- results[!is.na(results$session), ]
+    if (exists("ended", results) && !all(is.na(results$ended))) {
+      results <- results[!is.na(results$ended), ]
+    }
     if (exists("created", results)) {
       results <- results[order(results$created), ]
+    }
+    if (any(table(as.character(results$session)) > 2)) {
+      warning("Some users responded more than twice. Only the first two ",
+              "responses are used for the retest reliability of ", scale_name)
     }
     # match users, so that we correlate the responses of the same person, even if
     # the order of users differs or some users responded only once

@@ -58,7 +58,7 @@ codebook <- function(results, reliabilities = NULL,
   # todo: factor out the time stuff
   # todo: factor out the repetition detection stuff
   survey_repetition <- match.arg(survey_repetition)
-  full_df_name <- deparse_to_string(substitute(results))
+  full_df_name <- deparse_to_string(substitute(results), fallback = "results")
   results <- as_plain_columns(results)
 
   if (!output_supports_html() && metadata_json) {
@@ -72,18 +72,17 @@ codebook <- function(results, reliabilities = NULL,
     if (!is_formr_survey(results)) {
       survey_repetition <- 'single'
     } else {
-      users <- dplyr::n_distinct(results$session)
-      rows_per_user <- nrow(results)/users
-
       dupes <- sum(duplicated(
         dplyr::select(results, "session", "created")))
       if (dupes > 0) {
         stop("There seem to be ", dupes, " duplicated rows in this survey ",
              "(duplicate session-created combinations)")
       }
-      rows_by_user <- dplyr::count(dplyr::filter(results, !is.na(.data$ended)),
+      # people who did not finish at first, but tried again, did not repeat it
+      rows_by_user <- dplyr::count(dplyr::filter(results, !is.na(.data$ended),
+                                                 !is.na(.data$session)),
                                    .data$session)$n
-      survey_repetition <- if (rows_per_user <= 1) {
+      survey_repetition <- if (all(rows_by_user <= 1)) {
         "single"
       } else if (all(rows_by_user <= 2)) {
         "repeated_once"
@@ -241,7 +240,8 @@ codebook <- function(results, reliabilities = NULL,
 compact_codebook <- function(results, exclude_from_metadata_table = c()) {
   if (is.null(metadata(results)$name)) {
     # otherwise the dataset would always be called "results"
-    metadata(results)$name <- deparse_to_string(substitute(results))
+    metadata(results)$name <- deparse_to_string(substitute(results),
+                                                fallback = "results")
   }
   codebook(results, reliabilities = list(),
             survey_repetition = 'single',
@@ -280,6 +280,11 @@ codebook_survey_overview <- function(results, survey_repetition = "single",
   # stopifnot(is(results$modified, "POSIXct"))
   # stopifnot(is(results$expired, "POSIXct"))
   # stopifnot(is(results$ended, "POSIXct"))
+
+  if (all(is.na(results$ended))) {
+    # not recognised as a time, if nobody finished, e.g. in a CSV file
+    results$ended <- as.POSIXct(results$ended)
+  }
 
   users <- dplyr::n_distinct(results$session)
   finished_users <- dplyr::n_distinct(results[!is.na(results$ended),]$session)
@@ -365,8 +370,9 @@ codebook_missingness <- function(results, indent = "##") {
 metadata_jsonld <- function(results) {
   jsonld_metadata <- jsonlite::toJSON(metadata_list(results),
                                       pretty = TRUE, auto_unbox = TRUE)
-  # a closing tag, e.g. in a label, would end the script element prematurely
-  jsonld_script <- stringr::str_replace_all(jsonld_metadata, "</", "<\\\\/")
+  # tags and comments, e.g. in a label, could end the script element too early or
+  # too late
+  jsonld_script <- gsub("<", "\\u003c", jsonld_metadata, fixed = TRUE)
   rmdpartials::partial(require_file("inst/_metadata_jsonld.Rmd"),
                        name = "metadata_", render_preview = FALSE)
 }
@@ -392,14 +398,10 @@ metadata_jsonld <- function(results) {
 codebook_items <- function(results, indent = "##", exclude_columns = c()) {
   metadata_table <- codebook_table(results)
   metadata_table <- metadata_table[, setdiff(names(metadata_table),
-                                             setdiff(exclude_columns, "name"))]
+                                             setdiff(exclude_columns, "name")),
+                                   drop = FALSE]
   variable_names <- metadata_table$name
-
-  # the table is not escaped later on, so we have to escape everything that comes
-  # from the data here
-  is_text <- vapply(metadata_table, is.character, logical(1))
-  metadata_table[is_text] <- lapply(metadata_table[is_text], recursive_escape)
-  metadata_table <- show_line_breaks(metadata_table)
+  metadata_table <- escape_text(metadata_table)
 
   if (output_supports_html()) {
     metadata_table$name <- paste0('<a href="#',
@@ -411,17 +413,20 @@ codebook_items <- function(results, indent = "##", exclude_columns = c()) {
                        name = "items_", render_preview = FALSE)
 }
 
-# Line breaks would end the row in Markdown tables. Only HTML has an alternative.
-show_line_breaks <- function(metadata_table) {
+# Tables are not escaped later on, so we have to escape everything that comes from
+# the data. Line breaks would end the row in Markdown tables. Only HTML has an
+# alternative.
+escape_text <- function(metadata_table) {
   line_break <- if (output_supports_html()) "<br>" else " "
   is_text <- vapply(metadata_table, is.character, logical(1))
-  metadata_table[is_text] <- lapply(metadata_table[is_text],
-                                    stringr::str_replace_all, "\n", line_break)
+  metadata_table[is_text] <- lapply(metadata_table[is_text], function(x) {
+    stringr::str_replace_all(recursive_escape(x), "\n", line_break)
+  })
   metadata_table
 }
 
 escaped_table <- function(metadata_table) {
-  knitr::kable(show_line_breaks(metadata_table), escape = FALSE)
+  markdown_table(escape_text(metadata_table), escape = FALSE)
 }
 
 #' Codebook component for scales
@@ -446,6 +451,9 @@ codebook_component_scale <- function(scale,
                                      scale_name = deparse(substitute(scale)),
                                      items, reliabilities = list(),
                                      indent = '##') {
+  if (missing(scale_name)) {
+    scale_name <- deparse_to_string(substitute(scale), fallback = "scale")
+  }
   stopifnot( exists("scale_item_names", attributes(scale)))
   stopifnot( attributes(scale)$scale_item_names %in% names(items) )
   items <- dplyr::select(items,
@@ -476,6 +484,10 @@ codebook_component_scale <- function(scale,
 #' }
 codebook_component_single_item <- function(item,
                                            item_name = deparse(substitute(item)), indent = '##') {
+  if (missing(item_name)) {
+    # has to be determined before we change the item
+    item_name <- deparse_to_string(substitute(item), fallback = "item")
+  }
   item <- as_plain_vector(item)
   safe_name <- safe_name(item_name)
 

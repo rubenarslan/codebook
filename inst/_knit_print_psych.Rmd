@@ -14,7 +14,7 @@ if (exists("testing", inherits = FALSE)) {
 `r indent` 95% Confidence Interval
 ```{r}
 if (!is.null(x$total$ase)) {
-  knitr::kable(data.frame(lower = x$total$raw_alpha - 1.96 * x$total$ase, 
+  markdown_table(data.frame(lower = x$total$raw_alpha - 1.96 * x$total$ase, 
              estimate = x$total$raw_alpha, 
              upper = x$total$raw_alpha + 1.96 * 
   x$total$ase))
@@ -22,26 +22,26 @@ if (!is.null(x$total$ase)) {
 ```
 
 ```{r}
-knitr::kable(x$total)
+markdown_table(x$total)
 ```
 
 `r indent`  Reliability if an item is dropped:
 
 ```{r}
 rownames(x$alpha.drop) <- recursive_escape(rownames(x$alpha.drop))
-knitr::kable(x$alpha.drop)
+markdown_table(x$alpha.drop)
 ```
 
 `r indent` Item statistics
 
 ```{r}
 rownames(x$item.stats) <- recursive_escape(rownames(x$item.stats))
-knitr::kable(x$item.stats)
+markdown_table(x$item.stats)
 ```
 
 `r indent` Non missing response frequency for each item
 
 ```{r}
 rownames(x$response.freq) <- recursive_escape(rownames(x$response.freq))
-knitr::kable(x$response.freq)
+markdown_table(x$response.freq)
 ```

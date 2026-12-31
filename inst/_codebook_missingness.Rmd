@@ -15,10 +15,10 @@ if (exists("testing", inherits = FALSE)) {
 
 ```{r missingness_all_setup}
 if (length(md_pattern)) {
-  if (knitr::is_html_output() && requireNamespace("rmarkdown", quietly = TRUE)) {
+  if (output_supports_widgets() && requireNamespace("rmarkdown", quietly = TRUE)) {
     rmarkdown::paged_table(md_pattern, options = list(rows.print = 10))
   } else {
-    knitr::kable(md_pattern)
+    markdown_table(md_pattern)
   }
 }
 ```

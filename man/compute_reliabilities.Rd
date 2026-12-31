@@ -24,6 +24,13 @@ need to call this function directly, but can rely on it being automatically
 called during codebook generation.
 If you do plan to do that, you can pass the results of this operation to the codebook function.
 }
+\details{
+Retest reliabilities (\code{survey_repetition = "repeated_once"}) are the correlation
+between the first and the second time that somebody, as identified by the variable
+\code{session}, responded. If there is a variable \code{ended}, only rows of people who
+finished the survey are used. If there is a variable \code{created}, it determines the
+order, otherwise the order of the rows does.
+}
 \examples{
 data("bfi", package = "codebook")
 bfi <- bfi \%>\% dplyr::select(dplyr::starts_with("BFIK_agree"))

@@ -8,8 +8,8 @@ if (exists("testing", inherits = FALSE)) {
 	attributes(item) <- list(label = 'yayya')
 }
 
-item_attributes <- attributes(item)
-item_attributes <- recursive_escape(item_attributes)
+unescaped_attributes <- attributes(item)
+item_attributes <- recursive_escape(unescaped_attributes)
 html_item_name <- recursive_escape(item_name)
 # $label would also match labels, if there is no label
 item_label <- paste(item_attributes[["label"]], collapse = " ")
@@ -102,9 +102,10 @@ if (!length(item_nomiss)) {
 
 `r indent`### Summary statistics {#`r safe_name`_summary}
 ```{r summary}
-attributes(item) <- item_attributes
+# is escaped afterwards, otherwise we might e.g. shorten &lt; to &l
+attributes(item) <- unescaped_attributes
 df <- data.frame(row.names = seq_along(item))
-df[[html_item_name]] <- item
+df[[item_name]] <- item
 cb_table <- codebook_table(df)
 if(!is.null(choices)) {
   cb_table$value_labels <- NULL
@@ -130,7 +131,7 @@ if (!is.null(item_info)) {
   item_info$choices <- NULL
   item_info$label_parsed <- 
     item_info$choice_list <- item_info$study_id <- item_info$id <- NULL
-  knitr::kable(purrr::flatten_df(item_info), caption = "Item options")
+  markdown_table(purrr::flatten_df(item_info), caption = "Item options")
 }
 ```
 
@@ -139,7 +140,7 @@ if (!is.null(item_info)) {
 ```{r choices}
 if (!is.null(choices) && length(choices) && length(choices) < 30) {
   try({choices <- tibble::enframe(choices)}, silent = TRUE)
-  knitr::kable(choices, caption = "Response choices")
+  markdown_table(choices, caption = "Response choices")
 }
 ```
 

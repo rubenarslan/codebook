@@ -1,7 +1,7 @@
 find_dfs_in_environment <- function(env = .GlobalEnv, required = TRUE) {
-  dfs <- unlist(eapply(env,is.data.frame))
+  dfs <- vapply(as.list(env), is.data.frame, logical(1))
   if (any(dfs) || !required) {
-    names(which(unlist(dfs)))
+    names(which(dfs))
   } else {
     stop("No data frames in the global environment.")
   }
@@ -29,7 +29,7 @@ label_browser_static <- function(data = NULL, viewer = rstudioapi::viewer) {
   }
 
     if (!is.null(data)) {
-      df_name <- deparse(substitute(data))
+      df_name <- deparse_to_string(substitute(data))
   } else {
     if (!requireNamespace("rstudioapi", quietly = TRUE)) {
       stop("Package \"rstudioapi\" needed to view labels.",
