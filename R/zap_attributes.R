@@ -4,12 +4,12 @@
 #' the following attributes:
 #' format.spss, format.sas, format.stata, label, labels, na_values, na_range,
 #' display_width, haven_meta (the last contains formats and widths in haven 2.6.0
-#' and newer)
-#'
+#' and newer). Other attributes, such as factor levels and the class of dates, are
+#' kept. If the labels are zapped, the haven_labelled class is removed too.
 #'
 #' @param x the data frame or variable
 #' @param attributes character vector of attributes to zap. NULL if everything
-#' (including factor levels etc) should be zapped
+#' (including factor levels, classes, etc.) should be zapped
 #'
 #' @export
 #'
@@ -22,7 +22,8 @@
 #' bfi$bfi_e <- rowMeans(bfi[, c("bfi_e1", "bfi_e2R", "bfi_e3")])
 #' bfi <- detect_scales(bfi, quiet = TRUE) # create attributes
 #' str(zap_attributes(bfi, "label"))
-#' zap_attributes(bfi$bfi_e)
+#' zap_attributes(bfi$bfi_e) # remembers its items
+#' zap_attributes(bfi$bfi_e, attributes = NULL)
 zap_attributes <- function(x,
        attributes = c("format.spss", "format.sas", "format.stata",
                       "label", "labels", "na_values", "na_range",
@@ -31,11 +32,17 @@ zap_attributes <- function(x,
   UseMethod("zap_attributes", x)
 }
 
+# A default in the generic does not apply to its methods, so they have to refer to it
 #' @export
-zap_attributes.default <- function(x, attributes = NULL) {
+zap_attributes.default <- function(x,
+                              attributes = formals(zap_attributes)$attributes) {
+  attributes <- eval(attributes)
   if (is.null(attributes)) {
     attributes(x) <- NULL
   } else {
+    if ("labels" %in% attributes) {
+      x <- zap_labelled(x)
+    }
     for (i in seq_along(attributes)) {
       attributes(x)[ attributes[i] ] <- NULL
     }
@@ -44,8 +51,9 @@ zap_attributes.default <- function(x, attributes = NULL) {
 }
 
 #' @export
-zap_attributes.data.frame <- function(x, attributes = NULL) {
-  x[] <- lapply(x, zap_attributes, attributes)
+zap_attributes.data.frame <- function(x,
+                              attributes = formals(zap_attributes)$attributes) {
+  x[] <- lapply(x, zap_attributes, eval(attributes))
   x
 }
 

@@ -73,7 +73,7 @@ test_that("codebook table generation, no attributes", {
   bfi <- bfi %>% select(-starts_with("BFIK_extra"),
                         -starts_with("BFIK_agree"),
                         -starts_with("BFIK_open"))
-  bfi <- bfi %>% head() %>% zap_attributes()
+  bfi <- bfi %>% head() %>% zap_attributes(attributes = NULL)
   # drops attributes
   bfi$age <- 1:nrow(bfi)
   expect_silent(cb <- codebook_table(bfi))

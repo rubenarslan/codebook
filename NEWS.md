@@ -4,6 +4,7 @@
 - codebooks can be rendered to Word and `github_document`. The metadata table is static in all formats other than HTML (closes #55)
 - new `exclude_from_metadata_table` parameter for `codebook()` and `compact_codebook()` lets you omit columns such as `hist` from the metadata table (closes #71)
 - new `unique_values` parameter for `codebook_table()` adds a column with the distinct values or the range of each variable. Off by default, because this can disclose sensitive data (closes #74)
+- `zap_attributes()` now only removes the documented attributes by default. It used to remove all attributes, which turned factors and dates into numbers. Use `attributes = NULL` to get the previous behaviour
 
 ## Bugfixes that affect results
 Please check your results, if you used the following functions.

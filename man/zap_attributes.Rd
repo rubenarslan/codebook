@@ -14,14 +14,15 @@ zap_attributes(
 \item{x}{the data frame or variable}
 
 \item{attributes}{character vector of attributes to zap. NULL if everything
-(including factor levels etc) should be zapped}
+(including factor levels, classes, etc.) should be zapped}
 }
 \description{
 Modelled on \code{\link[haven:zap_labels]{haven::zap_labels()}}, but more encompassing. By default removes
 the following attributes:
 format.spss, format.sas, format.stata, label, labels, na_values, na_range,
 display_width, haven_meta (the last contains formats and widths in haven 2.6.0
-and newer)
+and newer). Other attributes, such as factor levels and the class of dates, are
+kept. If the labels are zapped, the haven_labelled class is removed too.
 }
 \examples{
 bfi <- data.frame(matrix(data = rnorm(300), ncol = 3))
@@ -32,5 +33,6 @@ attributes(bfi$bfi_e3)$label <- "I love to party."
 bfi$bfi_e <- rowMeans(bfi[, c("bfi_e1", "bfi_e2R", "bfi_e3")])
 bfi <- detect_scales(bfi, quiet = TRUE) # create attributes
 str(zap_attributes(bfi, "label"))
-zap_attributes(bfi$bfi_e)
+zap_attributes(bfi$bfi_e) # remembers its items
+zap_attributes(bfi$bfi_e, attributes = NULL)
 }

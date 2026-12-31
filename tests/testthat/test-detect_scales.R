@@ -70,3 +70,33 @@ test_that("variables that look like scales, but aren't, don't cause errors", {
   x <- data.frame(x = c(1, 1), x_1 = c(1, 1), x_2 = c(1, 1))
   expect_warning(detect_scales(x, quiet = TRUE), "not perfectly correlated")
 })
+
+test_that("only the documented attributes are zapped by default", {
+  x <- data.frame(
+    factor = factor(c("a", "b")),
+    date = as.Date(c("2020-01-01", "2020-01-02")),
+    labelled = haven::labelled(c(1, 2), c(no = 1, yes = 2), label = "Item"),
+    spss = haven::labelled_spss(c(1, 99), c(no = 1), na_values = 99),
+    plain = 1:2)
+  unlabelled <- x
+  attributes(x$factor)$label <- "A factor"
+  attributes(x$date)$format.spss <- "DATE11"
+  attributes(x$labelled)$item <- list(type = "mc")
+
+  zapped <- zap_attributes(x)
+  # used to be turned into numbers
+  expect_identical(zapped$factor, unlabelled$factor)
+  expect_identical(zapped$date, unlabelled$date)
+  expect_identical(attributes(zapped$labelled), list(item = list(type = "mc")))
+  expect_identical(zapped$spss, c(1, 99))
+  expect_identical(zapped$plain, 1:2)
+  expect_identical(zap_attributes(x$factor), unlabelled$factor)
+  # the same if they are specified explicitly
+  expect_identical(zap_attributes(x, eval(formals(zap_attributes)$attributes)),
+                   zapped)
+
+  # but everything can still be zapped
+  for (variable in zap_attributes(x, attributes = NULL)) {
+    expect_null(attributes(variable))
+  }
+})
