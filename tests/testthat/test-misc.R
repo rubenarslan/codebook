@@ -127,3 +127,66 @@ test_that("to_factor", {
                to_factor(zap_labelled(x), levels = "both"))
 })
 
+
+test_that("rare missingness patterns", {
+  x <- data.frame(a = c(NA, NA, 1:998), b = c(NA, 2:1000), c = 1:1000)
+  mdp <- md_pattern(x)
+  # the totals used to be counted as one of the infrequent patterns
+  expect_identical(mdp$description, c("Missing values in 0 variables",
+                                      "Missing values per variable",
+                                      "2 other, less frequent patterns"))
+  expect_equal(mdp$n_miss, c(998, 3, 2))
+})
+
+test_that("missingness patterns work for all variables", {
+  x <- data.frame(description = c(NA, "b", "c"), n_miss = 1:3,
+                  var_miss = c(1, NA, 3))
+  expect_silent(mdp <- md_pattern(x))
+  expect_equal(nrow(mdp), 4)
+  x <- dplyr::tibble(a = c(NA, 1), list = list(1, NA))
+  expect_silent(mdp <- md_pattern(x))
+  expect_equal(mdp$var_miss[mdp$description == "Missing values per variable"],
+               2)
+})
+
+test_that("variables without responses don't disclose anything", {
+  expect_false(could_disclose_unique_values(NA))
+  expect_false(could_disclose_unique_values(NA_character_))
+  expect_false(could_disclose_unique_values(factor(NA)))
+  expect_true(could_disclose_unique_values(list("private", 1)))
+})
+
+test_that("existing files are not overwritten", {
+  wd <- setwd(tempdir())
+  on.exit({
+    unlink("existing.Rmd")
+    setwd(wd)
+  })
+  writeLines("precious", "existing.Rmd")
+  expect_error(new_codebook_rmd("existing"), "not be overwritten")
+  expect_identical(readLines("existing.Rmd"), "precious")
+})
+
+test_that("Progress counters without the variable", {
+  expect_equal(ended(data.frame(created = 1)), 0)
+})
+
+test_that("data description works with list columns", {
+  x <- dplyr::tibble(a = c(1, NA, 3), b = list(1, 2, NA))
+  expect_match(data_description_default(x), "1 rows have no missing values")
+})
+
+test_that("names never contain the data", {
+  name <- function(x) { deparse_to_string(substitute(x), "fallback") }
+  mine <- data.frame(id = c("secret-1", "secret-2"))
+  expect_identical(name(mine), "mine")
+  expect_identical(name(mine[1:2, ]), "mine[1:2, ]")
+  expect_identical(name(subset(mine, id == "a", select = NULL)),
+                   'subset(mine, id == "a", select = NULL)')
+  expect_match(name(lapply(mine, function(x) { x })), "lapply")
+  expect_identical(do.call(name, list(mine)), "fallback")
+  expect_identical(do.call(name, list(mine$id)), "fallback")
+  expect_identical(do.call(name, list(mine), quote = TRUE), "fallback")
+  expect_identical(eval(bquote(name(subset(.(mine), id == "a")))), "fallback")
+  expect_identical(rlang::exec(name, mine), "fallback")
+})

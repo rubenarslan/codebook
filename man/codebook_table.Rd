@@ -4,10 +4,18 @@
 \alias{codebook_table}
 \title{Codebook metadata table}
 \usage{
-codebook_table(results)
+codebook_table(results, unique_values = FALSE, max_unique_values = 10)
 }
 \arguments{
 \item{results}{a data frame, ideally with attributes set on variables}
+
+\item{unique_values}{if \code{TRUE}, a column \code{unique_values} lists the distinct
+values of character, factor, logical, and labelled variables, and the range
+for other numbers and times. Think about privacy before you share such a table:
+it can contain e.g. free text responses and identifiers.}
+
+\item{max_unique_values}{if there are more distinct values than this, the rest
+are omitted from \code{unique_values}, as indicated by \verb{[...]}}
 }
 \description{
 will generate a table combining metadata from variable attributes
@@ -16,4 +24,6 @@ with data summaries generated using \code{\link[skimr:skim]{skimr::skim()}}
 \examples{
 data("bfi")
 codebook_table(bfi)
+codebook_table(data.frame(geo = c("GBR", "DEU"), value = 1:2),
+               unique_values = TRUE)
 }

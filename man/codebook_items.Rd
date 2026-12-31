@@ -4,12 +4,14 @@
 \alias{codebook_items}
 \title{Tabular codebook}
 \usage{
-codebook_items(results, indent = "##")
+codebook_items(results, indent = "##", exclude_columns = c())
 }
 \arguments{
 \item{results}{a data frame, ideally with attributes set on variables}
 
 \item{indent}{add # to this to make the headings in the components lower-level. defaults to beginning at h2}
+
+\item{exclude_columns}{a character vector of columns to leave out of the table, e.g. \code{c("hist", "whitespace")}}
 }
 \description{
 Renders a tabular codebook including attributes and data summaries. The table

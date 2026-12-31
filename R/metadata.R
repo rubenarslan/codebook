@@ -118,7 +118,9 @@ dplyr::`%>%`
 #' testdf$bfi_neuro <- aggregate_and_document_scale(testdf[, item_names])
 #' testdf$bfi_neuro
 aggregate_and_document_scale <- function(items, fun = rowMeans, stem = NULL) {
-  new_scale <- fun(items)
+  fun_name <- paste(deparse(substitute(fun)), collapse = "\n")
+  # user-defined missing values (e.g. 99 in SPSS) must not be aggregated
+  new_scale <- fun(haven::zap_missing(items))
   item_names <- names(items)
   attributes(new_scale)$scale_item_names <- item_names
 
@@ -136,7 +138,7 @@ aggregate_and_document_scale <- function(items, fun = rowMeans, stem = NULL) {
   }
 
   attributes(new_scale)$label <- paste(ncol(items), stem, "items aggregated by",
-                                       deparse(substitute(fun)), collapse = "\n")
+                                       fun_name)
   new_scale
 }
 
@@ -210,9 +212,19 @@ data_description_default <- function(data) {
     {n_completecases} rows have no missing values on any column.
     ",
     n_observations = nrow(data),
-    n_completecases = sum(stats::complete.cases(data)),
+    n_completecases = sum(!Reduce(`|`, lapply(data, has_missing_values),
+                                  rep(FALSE, nrow(data)))),
     n_variables = ncol(data)
   )
+}
+
+# by row, also works for lists and matrices unlike stats::complete.cases()
+has_missing_values <- function(x) {
+  if (NCOL(x) > 1) {
+    rowSums(is.na(x)) > 0
+  } else {
+    as.vector(is.na(x))
+  }
 }
 
 #' Go from a named list to a key-value data frame or data dictionary and back
@@ -235,11 +247,14 @@ data_description_default <- function(data) {
 #'
 #'
 list_to_dict <- function(named_list) {
+  existing <- purrr::compact(named_list)
+  if (length(existing) == 0) {
+    return(tibble::tibble(variable = names(named_list), label = NA_character_))
+  }
   dplyr::left_join(
   tibble::tibble(variable = names(named_list)),
   tidyr::gather(
-    tibble::as_tibble(
-      purrr::compact(named_list)),
+    tibble::as_tibble(existing),
     "variable", "label"), by = "variable")
 }
 
@@ -287,6 +302,7 @@ add_R <- function(x) {
 #' md_list <- metadata_list(bfi)
 #' md_list$variableMeasured[[20]]
 metadata_list <- function(results, only_existing = TRUE) {
+  results <- as_plain_columns(results)
   metadata <- metadata(results)
   if (is.null(metadata)) {
     metadata <- list()
@@ -302,7 +318,9 @@ metadata_list <- function(results, only_existing = TRUE) {
 
   if (!exists("variableMeasured", metadata)) {
     metadata$variableMeasured <- lapply(names(results), function(var) {
-      x <- attributes(results[[var]])
+      x <- unpack_haven_meta(attributes(results[[var]]))
+      # functions, environments, etc. cannot be turned into JSON
+      x <- purrr::keep(as.list(x), ~ is.atomic(.) || is.list(.))
       x$name <- var
 
       if (is.null(x)) {
@@ -335,8 +353,12 @@ metadata_list <- function(results, only_existing = TRUE) {
           } else {
             x$value <- paste(x$labels, collapse = ",\n")
           }
-          x$maxValue <- max(x$labels, na.rm = TRUE)
-          x$minValue <- min(x$labels, na.rm = TRUE)
+          valid <- x$labels[!is.na(x$labels) &
+                              !is_user_defined_missing(x$labels, results[[var]])]
+          if (length(valid)) { # there might only be labels for missing values
+            x$maxValue <- max(valid)
+            x$minValue <- min(valid)
+          }
           x$labels <- NULL
           if (exists("item", x) && exists("choices", x$item)) {
             x$item$choices <- NULL
@@ -358,18 +380,16 @@ metadata_list <- function(results, only_existing = TRUE) {
       if (!only_existing) {
 
         x$data_summary <- skim_to_wide_labelled(results[[var]])
-        x$data_summary$variable <- NULL
-        if (exists("type", x$data_summary)) {
-          if (!exists("value", x)) {
-            x$value <- switch(x$data_summary$type,
-                              character = "text",
-                              integer = "Number",
-                              numeric = "Number",
-                              factor = "StructuredValue",
-                              labelled = "StructuredValue"
-            )
-          }
-          x$data_summary$type <- NULL
+        x$data_summary$skim_variable <- NULL
+        # there are several rows for e.g. lists and matrices
+        if (!exists("value", x) && nrow(x$data_summary) == 1) {
+          x$value <- switch(x$data_summary$data_type,
+                            character = "text",
+                            numeric = "Number",
+                            factor = "StructuredValue",
+                            haven_labelled = "StructuredValue",
+                            haven_labelled_spss = "StructuredValue"
+          )
         }
         x$data_summary[["@type"]] <-
           "http://rubenarslan.github.io/codebook/SummaryStatistics"

@@ -2,19 +2,19 @@
 if (!exists("indent")) {
 	indent <- '#' # ugly hack so it can be "spun" (variables included via `r ` have to be available)
 }
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	item <- 1:10
 	item_name <- safe_name <- "yay"
 	attributes(item) <- list(label = 'yayya')
 }
 
-item_attributes <- attributes(item)
-item_attributes <- recursive_escape(item_attributes)
+unescaped_attributes <- attributes(item)
+item_attributes <- recursive_escape(unescaped_attributes)
 html_item_name <- recursive_escape(item_name)
-item_label <- ifelse(is.null(item_attributes) || is.null(item_attributes$label), 
-                     "", item_attributes$label)
-item_info <- item_attributes$item
-choices <- item_attributes$labels
+# $label would also match labels, if there is no label
+item_label <- paste(item_attributes[["label"]], collapse = " ")
+item_info <- item_attributes[["item"]]
+choices <- item_attributes[["labels"]]
 ```
 
 `r indent`## `r html_item_name` {#`r safe_name` .tabset}
@@ -33,7 +33,7 @@ if (has_labels(item)) {
   }
   if (is.double(item)) {
     show_missing_values <- length(unique(haven::na_tag(missing_values))) > 1
-    item <- haven::zap_missing(item)
+    item <- zap_missing_and_labels(item)
   }
   if (length(item_attributes$labels) == 0 && is.numeric(item)) {
     item <- haven::zap_labels(item)
@@ -102,9 +102,10 @@ if (!length(item_nomiss)) {
 
 `r indent`### Summary statistics {#`r safe_name`_summary}
 ```{r summary}
-attributes(item) <- item_attributes
-df = data.frame(item, stringsAsFactors = FALSE)
-names(df) = html_item_name
+# is escaped afterwards, otherwise we might e.g. shorten &lt; to &l
+attributes(item) <- unescaped_attributes
+df <- data.frame(row.names = seq_along(item))
+df[[item_name]] <- item
 cb_table <- codebook_table(df)
 if(!is.null(choices)) {
   cb_table$value_labels <- NULL
@@ -130,7 +131,7 @@ if (!is.null(item_info)) {
   item_info$choices <- NULL
   item_info$label_parsed <- 
     item_info$choice_list <- item_info$study_id <- item_info$id <- NULL
-  knitr::kable(purrr::flatten_df(item_info), caption = "Item options")
+  markdown_table(purrr::flatten_df(item_info), caption = "Item options")
 }
 ```
 
@@ -139,7 +140,7 @@ if (!is.null(item_info)) {
 ```{r choices}
 if (!is.null(choices) && length(choices) && length(choices) < 30) {
   try({choices <- tibble::enframe(choices)}, silent = TRUE)
-  knitr::kable(choices, caption = "Response choices")
+  markdown_table(choices, caption = "Response choices")
 }
 ```
 

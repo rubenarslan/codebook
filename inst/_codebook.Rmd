@@ -2,7 +2,7 @@
 if (!exists("indent")) {
 	indent <- '#' # ugly hack
 }
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	results <- data.frame()
 	survey_repetition <- 'single'
 	reliabilities <- list()

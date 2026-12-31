@@ -4,10 +4,12 @@
 \alias{compact_codebook}
 \title{Compact Codebook}
 \usage{
-compact_codebook(results)
+compact_codebook(results, exclude_from_metadata_table = c())
 }
 \arguments{
 \item{results}{the data frame}
+
+\item{exclude_from_metadata_table}{a character vector of columns to leave out of the metadata table, e.g. \code{c("hist", "whitespace")}. See \code{\link[=codebook_table]{codebook_table()}} for the columns.}
 }
 \description{
 Generate only the tabular codebook and the machine-readable JSON-LD metadata.

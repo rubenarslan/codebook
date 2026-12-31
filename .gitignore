@@ -11,4 +11,5 @@ inst/doc
 figure/
 revdep
 docs/reference/Rplot*.pdf
+*.Rcheck/
 *.pdf

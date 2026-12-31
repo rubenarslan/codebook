@@ -15,7 +15,8 @@ codebook(
   metadata_table = TRUE,
   metadata_json = TRUE,
   exclude_from_detailed_display = c(),
-  indent = "#"
+  indent = "#",
+  exclude_from_metadata_table = c()
 )
 }
 \arguments{
@@ -40,6 +41,8 @@ codebook(
 \item{exclude_from_detailed_display}{a character vector of variable names to exclude from the detailed graphical display. These variables will still appear in the metadata table and JSON-LD metadata, but no distribution plots or summary statistics will be generated for them.}
 
 \item{indent}{add # to this to make the headings in the components lower-level. defaults to beginning at h2}
+
+\item{exclude_from_metadata_table}{a character vector of columns to leave out of the metadata table, e.g. \code{c("hist", "whitespace")}. See \code{\link[=codebook_table]{codebook_table()}} for the columns.}
 }
 \description{
 Pass a data frame to this function to make a codebook for that dataset.
@@ -52,10 +55,12 @@ By calling this function inside a knitr code chunk, the
 codebook will become part of the document you are generating.
 }
 \note{
-When rendering to PDF/LaTeX, JSON-LD metadata (\code{metadata_json}) is
-automatically disabled because it relies on HTML \verb{<script>} tags. The
-metadata table (\code{metadata_table}) switches from an interactive HTML widget
-to a static table via \code{\link[knitr:kable]{knitr::kable()}}.
+When rendering to formats other than HTML (e.g. PDF/LaTeX and Word),
+JSON-LD metadata (\code{metadata_json}) is automatically disabled because it
+relies on HTML \verb{<script>} tags. The metadata table (\code{metadata_table})
+switches from an interactive HTML widget to a static table via
+\code{\link[knitr:kable]{knitr::kable()}}. This also happens in Markdown documents (e.g.
+\code{github_document}).
 }
 \examples{
 # will generate figures in a temporary directory

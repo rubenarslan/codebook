@@ -27,11 +27,14 @@ no_md <- function() {
 #' @param metadata_json whether to include machine-readable metadata as JSON-LD (not visible)
 #' @param exclude_from_detailed_display a character vector of variable names to exclude from the detailed graphical display. These variables will still appear in the metadata table and JSON-LD metadata, but no distribution plots or summary statistics will be generated for them.
 #' @param indent add # to this to make the headings in the components lower-level. defaults to beginning at h2
+#' @param exclude_from_metadata_table a character vector of columns to leave out of the metadata table, e.g. `c("hist", "whitespace")`. See [codebook_table()] for the columns.
 #'
-#' @note When rendering to PDF/LaTeX, JSON-LD metadata (`metadata_json`) is
-#'   automatically disabled because it relies on HTML `<script>` tags. The
-#'   metadata table (`metadata_table`) switches from an interactive HTML widget
-#'   to a static table via [knitr::kable()].
+#' @note When rendering to formats other than HTML (e.g. PDF/LaTeX and Word),
+#'   JSON-LD metadata (`metadata_json`) is automatically disabled because it
+#'   relies on HTML `<script>` tags. The metadata table (`metadata_table`)
+#'   switches from an interactive HTML widget to a static table via
+#'   [knitr::kable()]. This also happens in Markdown documents (e.g.
+#'   `github_document`).
 #'
 #' @importFrom graphics plot
 #' @export
@@ -50,14 +53,18 @@ codebook <- function(results, reliabilities = NULL,
     missingness_report = TRUE, metadata_table = TRUE,
     metadata_json = TRUE,
     exclude_from_detailed_display = c(),
-    indent = '#') {
+    indent = '#',
+    exclude_from_metadata_table = c()) {
   # todo: factor out the time stuff
   # todo: factor out the repetition detection stuff
   survey_repetition <- match.arg(survey_repetition)
+  full_df_name <- deparse_to_string(substitute(results), fallback = "results")
+  results <- as_plain_columns(results)
 
-  if (knitr::is_latex_output() && metadata_json) {
-    message("PDF/LaTeX output detected: disabling JSON-LD metadata ",
-            "(uses HTML). Set metadata_json = FALSE to silence this message.")
+  if (!output_supports_html() && metadata_json) {
+    message("Output format is not HTML (e.g. PDF, Word): disabling JSON-LD ",
+            "metadata (uses HTML). Set metadata_json = FALSE to silence this ",
+            "message.")
     metadata_json <- FALSE
   }
 
@@ -65,22 +72,23 @@ codebook <- function(results, reliabilities = NULL,
     if (!is_formr_survey(results)) {
       survey_repetition <- 'single'
     } else {
-      users <- dplyr::n_distinct(results$session)
-      rows_per_user <- nrow(results)/users
-
       dupes <- sum(duplicated(
         dplyr::select(results, "session", "created")))
       if (dupes > 0) {
         stop("There seem to be ", dupes, " duplicated rows in this survey ",
              "(duplicate session-created combinations)")
       }
-      rows_by_user <- dplyr::count(dplyr::filter(results, !is.na(.data$ended)),
+      # people who did not finish at first, but tried again, did not repeat it
+      rows_by_user <- dplyr::count(dplyr::filter(results, !is.na(.data$ended),
+                                                 !is.na(.data$session)),
                                    .data$session)$n
-      survey_repetition <- ifelse( rows_per_user <= 1,
-                                  "single",
-                                  ifelse(rows_by_user %in% 1:2,
-                                         "repeated_once",
-                                         "repeated_many"))
+      survey_repetition <- if (all(rows_by_user <= 1)) {
+        "single"
+      } else if (all(rows_by_user <= 2)) {
+        "repeated_once"
+      } else {
+        "repeated_many"
+      }
     }
   }
 
@@ -88,8 +96,8 @@ codebook <- function(results, reliabilities = NULL,
     reliabilities <- compute_reliabilities(results, survey_repetition)
   }
 
-  df_name <- deparse(substitute(results))
-  df_name <- safe_name(df_name)
+  # used in file names, which must not be too long
+  df_name <- stringr::str_sub(safe_name(full_df_name), 1, 60)
 
   old_opt <- options('knitr.duplicate.label')$knitr.duplicate.label
   options(knitr.duplicate.label = 'allow')
@@ -115,7 +123,7 @@ codebook <- function(results, reliabilities = NULL,
   }
 
   if (!exists("name", meta)) {
-    metadata(results)$name <- deparse(substitute(results))
+    metadata(results)$name <- full_df_name
   }
 
   if (!exists("datePublished", meta)) {
@@ -199,7 +207,8 @@ codebook <- function(results, reliabilities = NULL,
   }
 
   if (metadata_table) {
-    items <- codebook_items(results, indent = indent)
+    items <- codebook_items(results, indent = indent,
+                            exclude_columns = exclude_from_metadata_table)
   } else {
     items <- no_md()
   }
@@ -218,6 +227,7 @@ codebook <- function(results, reliabilities = NULL,
 #' Generate only the tabular codebook and the machine-readable JSON-LD metadata.
 #'
 #' @param results the data frame
+#' @inheritParams codebook
 #'
 #' @export
 #' @examples
@@ -227,14 +237,20 @@ codebook <- function(results, reliabilities = NULL,
 #' bfi <- bfi[, c("BFIK_open_1", "BFIK_open_2")]
 #' compact_codebook(bfi)
 #' }
-compact_codebook <- function(results) {
+compact_codebook <- function(results, exclude_from_metadata_table = c()) {
+  if (is.null(metadata(results)$name)) {
+    # otherwise the dataset would always be called "results"
+    metadata(results)$name <- deparse_to_string(substitute(results),
+                                                fallback = "results")
+  }
   codebook(results, reliabilities = list(),
             survey_repetition = 'single',
                        detailed_variables = FALSE,
                        detailed_scales = FALSE,
                        survey_overview = FALSE,
                        missingness_report = FALSE, metadata_table = TRUE,
-                       metadata_json = TRUE, indent = '#')
+                       metadata_json = TRUE, indent = '#',
+                       exclude_from_metadata_table = exclude_from_metadata_table)
 }
 
 
@@ -265,21 +281,27 @@ codebook_survey_overview <- function(results, survey_repetition = "single",
   # stopifnot(is(results$expired, "POSIXct"))
   # stopifnot(is(results$ended, "POSIXct"))
 
+  if (all(is.na(results$ended))) {
+    # not recognised as a time, if nobody finished, e.g. in a CSV file
+    results$ended <- as.POSIXct(results$ended)
+  }
+
   users <- dplyr::n_distinct(results$session)
   finished_users <- dplyr::n_distinct(results[!is.na(results$ended),]$session)
   rows_per_user <- nrow(results)/users
   rows_by_user <- dplyr::count(dplyr::filter(results, !is.na(.data$ended)),
                                .data$session)$n
 
-  duration <- dplyr::mutate(dplyr::filter(results, !is.na(ended)),
+  duration <- dplyr::mutate(dplyr::filter(results, !is.na(.data$ended),
+                                          !is.na(.data$created)),
               duration = as.double(.data$ended - .data$created, unit = "mins"))
   upper_limit <- stats::median(duration$duration) +
                           4*stats::mad(duration$duration)
   high_vals <- sum(upper_limit < duration$duration)
-  if (high_vals == 0) {
+  if (high_vals == 0 && nrow(duration) > 0) {
     upper_limit <- max(duration$duration)
   }
-  lower_limit <- min(duration$duration)
+  lower_limit <- if (nrow(duration) > 0) min(duration$duration) else 0
   low_vals <- sum(duration$duration < 0)
   if (low_vals != 0) {
     lower_limit <- 0
@@ -348,6 +370,9 @@ codebook_missingness <- function(results, indent = "##") {
 metadata_jsonld <- function(results) {
   jsonld_metadata <- jsonlite::toJSON(metadata_list(results),
                                       pretty = TRUE, auto_unbox = TRUE)
+  # tags and comments, e.g. in a label, could end the script element too early or
+  # too late
+  jsonld_script <- gsub("<", "\\u003c", jsonld_metadata, fixed = TRUE)
   rmdpartials::partial(require_file("inst/_metadata_jsonld.Rmd"),
                        name = "metadata_", render_preview = FALSE)
 }
@@ -361,6 +386,7 @@ metadata_jsonld <- function(results) {
 #'
 #' @param results a data frame, ideally with attributes set on variables
 #' @param indent add # to this to make the headings in the components lower-level. defaults to beginning at h2
+#' @param exclude_columns a character vector of columns to leave out of the table, e.g. `c("hist", "whitespace")`
 #'
 #' @export
 #' @examples
@@ -369,48 +395,38 @@ metadata_jsonld <- function(results) {
 #' # doesn't show interactively, because a html widget needs to be registered
 #' codebook_items(bfi)
 #' }
-codebook_items <- function(results, indent = "##") {
+codebook_items <- function(results, indent = "##", exclude_columns = c()) {
   metadata_table <- codebook_table(results)
+  metadata_table <- metadata_table[, setdiff(names(metadata_table),
+                                             setdiff(exclude_columns, "name")),
+                                   drop = FALSE]
+  variable_names <- metadata_table$name
+  metadata_table <- escape_text(metadata_table)
 
-  if (knitr::is_latex_output()) {
-    # no HTML markup needed for PDF/LaTeX output
-  } else {
-    metadata_table <- dplyr::mutate(metadata_table,
-           name = paste0('<a href="#', safe_name(.data$name), '">',
-                         recursive_escape(.data$name), '</a>'))
-
-    # bit ugly to suppress warnings here, but necessary for escaping whatever
-    # columns there may be
-    suppressWarnings(
-      metadata_table <- dplyr::mutate_at(metadata_table, dplyr::vars(
-      dplyr::one_of("label", "scale_item_names", "value_labels", "showif")),
-      recursive_escape) )
-
-    if (exists("value_labels", metadata_table)) {
-      metadata_table$value_labels <- stringr::str_replace_all(
-        metadata_table$value_labels, "\n", "<br>")
-    }
-    if (exists("label", metadata_table)) {
-      metadata_table$label <- stringr::str_replace_all(
-        metadata_table$label, "\n", "<br>")
-    }
+  if (output_supports_html()) {
+    metadata_table$name <- paste0('<a href="#',
+                                  safe_name(variable_names), '">',
+                                  metadata_table$name, '</a>')
   }
 
   rmdpartials::partial(require_file("inst/_codebook_items.Rmd"),
                        name = "items_", render_preview = FALSE)
 }
 
-escaped_table <- function(metadata_table) {
-  if (exists("value_labels", metadata_table)) {
-    metadata_table$value_labels <- stringr::str_replace_all(
-      metadata_table$value_labels, "\n", "<br>")
-  }
-  if (exists("label", metadata_table)) {
-    metadata_table$label <- stringr::str_replace_all(
-      metadata_table$label, "\n", "<br>")
-  }
+# Tables are not escaped later on, so we have to escape everything that comes from
+# the data. Line breaks would end the row in Markdown tables. Only HTML has an
+# alternative.
+escape_text <- function(metadata_table) {
+  line_break <- if (output_supports_html()) "<br>" else " "
+  is_text <- vapply(metadata_table, is.character, logical(1))
+  metadata_table[is_text] <- lapply(metadata_table[is_text], function(x) {
+    stringr::str_replace_all(recursive_escape(x), "\n", line_break)
+  })
+  metadata_table
+}
 
-  knitr::kable(metadata_table, escape = FALSE)
+escaped_table <- function(metadata_table) {
+  markdown_table(escape_text(metadata_table), escape = FALSE)
 }
 
 #' Codebook component for scales
@@ -435,6 +451,9 @@ codebook_component_scale <- function(scale,
                                      scale_name = deparse(substitute(scale)),
                                      items, reliabilities = list(),
                                      indent = '##') {
+  if (missing(scale_name)) {
+    scale_name <- deparse_to_string(substitute(scale), fallback = "scale")
+  }
   stopifnot( exists("scale_item_names", attributes(scale)))
   stopifnot( attributes(scale)$scale_item_names %in% names(items) )
   items <- dplyr::select(items,
@@ -465,9 +484,11 @@ codebook_component_scale <- function(scale,
 #' }
 codebook_component_single_item <- function(item,
                                            item_name = deparse(substitute(item)), indent = '##') {
-  safe_name <- paste0(
-    knitr::opts_chunk$get("fig.path"),
-    safe_name(item_name), "_")
+  if (missing(item_name)) {
+    # has to be determined before we change the item
+    item_name <- deparse_to_string(substitute(item), fallback = "item")
+  }
+  item <- as_plain_vector(item)
   safe_name <- safe_name(item_name)
 
   rmdpartials::partial(require_file("inst/_codebook_item.Rmd"),

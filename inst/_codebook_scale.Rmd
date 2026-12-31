@@ -2,7 +2,7 @@
 if (!exists("indent")) {
 	indent <- '#'
 }
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
   scale_name <- safe_name <- "bla"
 	scale <- 1:10
 	reliabilities <- list()
@@ -10,12 +10,11 @@ if (exists("testing")) {
 	scale_info <- list(scale_item_names = c("bla1", "bla2", "bla3R"))
 }
 html_scale_name <- recursive_escape(scale_name)
-names(items) <- recursive_escape(names(items))
 scale_info <- recursive_escape(attributes(scale))
 ```
 
 `r indent`## Scale: `r html_scale_name` {#`r safe_name` .tabset}
-`r paste0('<a name="', scale_info$scale_item_names, '"></a>', collapse = '', sep = '')`
+`r paste0('<a name="', safe_name(attributes(scale)$scale_item_names), '"></a>', collapse = '', sep = '')`
 
 `r indent`### Overview {#`r safe_name`_likert}
 
@@ -32,7 +31,7 @@ new_height <- ifelse(is.na(new_height) | is.nan(new_height),
                      old_height, new_height)
 ```
 ```{r likert,fig.height=new_height,fig.cap=paste("Likert plot of scale", html_scale_name, "items")}
-if (dplyr::n_distinct(na.omit(unlist(items))) < 12) {
+if (dplyr::n_distinct(na.omit(unlist(items))) %in% 1:11) {
   likert_plot <- likert_from_items(items)
   if (!is.null(likert_plot)) {
     graphics::plot(likert_plot)
@@ -74,8 +73,5 @@ for (i in seq_along(reliabilities)) {
 
 `r indent`### Summary statistics {#`r safe_name`_summary}
 ```{r summary}
-for (i in seq_along(names(items))) {
-  attributes(items[[i]]) = recursive_escape(attributes(items[[i]]))
-}
 escaped_table(codebook_table(items))
 ```

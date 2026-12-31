@@ -1,5 +1,5 @@
 ```{r setup,eval=TRUE,echo=FALSE}
-if (exists("testing")) {
+if (exists("testing", inherits = FALSE)) {
 	indent = '#' # ugly hack so _regression_summary can be "spun" (variables included via `r ` have to be available)
 	results = data.frame()
 	survey_repetition = 'single'
@@ -31,7 +31,7 @@ if (survey_repetition != "single") {
 		overview = dplyr::filter(overview, key != "expired")
 	}
 	print(
-		ggplot2::ggplot(overview, ggplot2::aes(value, ..count..)) + ggplot2::geom_bar() + ggplot2::facet_wrap(~ key, nrow = 1)
+		ggplot2::ggplot(overview, ggplot2::aes(value)) + ggplot2::geom_bar() + ggplot2::facet_wrap(~ key, nrow = 1)
 	)
 }
 ```
@@ -40,12 +40,18 @@ The first session started on `r min(results$created)`, the last session on `r ma
 
 
 ```{r starting_time,fig.cap="Starting date times"}
-ggplot2::qplot(results$created) + ggplot2::scale_x_datetime("Date/time when survey was started")
+ggplot2::ggplot(mapping = ggplot2::aes(x = results$created)) + ggplot2::geom_histogram(bins = 30) + ggplot2::scale_x_datetime("Date/time when survey was started")
 ```
 
-People took on average `r round(mean(duration$duration),2)` minutes (median `r round(median(duration$duration),2)`) to answer the survey.
+`r if (nrow(duration) > 0) paste0("People took on average ", round(mean(duration$duration),2), " minutes (median ", round(median(duration$duration),2), ") to answer the survey.")`
 
 ```{r duration,fig.cap="Duration people took for answering the survey"}
-ggplot2::qplot(duration$duration, binwidth = 0.5) + ggplot2::scale_x_continuous(paste("Duration (in minutes), excluding", high_vals, "values above median + 4*MAD and ", low_vals, "values below 0."), limits = c(lower_limit, upper_limit))
+if (nrow(duration) > 0) {
+  duration_shown <- duration$duration[duration$duration >= lower_limit & 
+                                        duration$duration <= upper_limit]
+  ggplot2::ggplot(mapping = ggplot2::aes(x = duration_shown)) + 
+    ggplot2::geom_histogram(binwidth = 0.5) + 
+    ggplot2::scale_x_continuous(paste("Duration (in minutes), excluding", high_vals, "values above median + 4*MAD and ", low_vals, "values below 0."))
+}
 ```
 
