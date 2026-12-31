@@ -15,7 +15,8 @@ codebook(
   metadata_table = TRUE,
   metadata_json = TRUE,
   exclude_from_detailed_display = c(),
-  indent = "#"
+  indent = "#",
+  exclude_from_metadata_table = c()
 )
 }
 \arguments{
@@ -40,6 +41,8 @@ codebook(
 \item{exclude_from_detailed_display}{a character vector of variable names to exclude from the detailed graphical display. These variables will still appear in the metadata table and JSON-LD metadata, but no distribution plots or summary statistics will be generated for them.}
 
 \item{indent}{add # to this to make the headings in the components lower-level. defaults to beginning at h2}
+
+\item{exclude_from_metadata_table}{a character vector of columns to leave out of the metadata table, e.g. \code{c("hist", "whitespace")}. See \code{\link[=codebook_table]{codebook_table()}} for the columns.}
 }
 \description{
 Pass a data frame to this function to make a codebook for that dataset.

@@ -109,6 +109,18 @@ test_that("codebook table ignores groups", {
   expect_equal(cb$mean[2], 2)
 })
 
+test_that("codebook table can list unique values", {
+  x <- data.frame(geo = c("GBR", "DEU", "FRA", "GBR"), value = c(1, 2, 3, NA))
+  x$sex <- haven::labelled(c(2, 1, 1, NA), c(m = 1, f = 2))
+  x$missing <- NA
+  expect_false("unique_values" %in% names(codebook_table(x)))
+  expect_identical(codebook_table(x, unique_values = TRUE)$unique_values,
+                   c("DEU, FRA, GBR", "1 - 3", "1, 2", NA))
+  expect_identical(codebook_table(x, unique_values = TRUE,
+                                  max_unique_values = 2)$unique_values[1],
+                   "DEU, FRA, [...]")
+})
+
 test_that("only valid labels define the range in the metadata", {
   x <- data.frame(
     only_missing = haven::labelled(c(1, haven::tagged_na("a")),

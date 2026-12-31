@@ -5,12 +5,21 @@
 #' with data summaries generated using [skimr::skim()]
 #'
 #' @param results a data frame, ideally with attributes set on variables
+#' @param unique_values if `TRUE`, a column `unique_values` lists the distinct
+#' values of character, factor, logical, and labelled variables, and the range
+#' for other numbers and times. Think about privacy before you share such a table:
+#' it can contain e.g. free text responses and identifiers.
+#' @param max_unique_values if there are more distinct values than this, the rest
+#' are omitted from `unique_values`, as indicated by `[...]`
 #'
 #' @export
 #' @examples
 #' data("bfi")
 #' codebook_table(bfi)
-codebook_table <- function(results) {
+#' codebook_table(data.frame(geo = c("GBR", "DEU"), value = 1:2),
+#'                unique_values = TRUE)
+codebook_table <- function(results, unique_values = FALSE,
+                           max_unique_values = 10) {
   results <- as_plain_columns(results)
   skimmed <- skim_to_wide_labelled(results)
   metadata <- gather_variable_metadata(results)
@@ -18,11 +27,16 @@ codebook_table <- function(results) {
   metadata <- dplyr::left_join(metadata,
                                skimmed,
                                by = c("name" = "skim_variable"))
+  if (unique_values) {
+    metadata$unique_values <- vapply(results, summarise_unique_values,
+                                     character(1), max_unique_values,
+                                     USE.NAMES = FALSE)
+  }
   order <- c("name", "label", "type", "type_options", "data_type", "ordered",
              "value_labels",  "optional", "showif",
              "scale_item_names",
              "value", "item_order", "block_order", "class",
-             "n_missing", "complete_rate", "n_unique", "empty",
+             "n_missing", "complete_rate", "n_unique", "unique_values", "empty",
              "top_counts", "count", "min",  "median", "max",
              "mean", "sd", "whitespace", "n_value_labels", "hist")
   not_all_na <- function(x) { !all(is.na(x)) && !is.null(unlist(x)) }
@@ -37,6 +51,28 @@ codebook_table <- function(results) {
     metadata$label <- NA_character_
   }
   metadata
+}
+
+summarise_unique_values <- function(x, max_unique_values) {
+  if (is.list(x)) {
+    return(NA_character_)
+  }
+  is_range <- is_numeric_or_time_var(x) && !has_labels(x)
+  if (is.factor(x)) {
+    x <- droplevels(x)
+  }
+  x <- sort(unique(x[!is.na(x)]))
+  if (length(x) == 0) {
+    NA_character_
+  } else if (is_range) {
+    paste(unique(as.character(range(x))), collapse = " - ")
+  } else {
+    if (haven::is.labelled(x)) {
+      x <- vctrs::vec_data(x)
+    }
+    paste(c(as.character(utils::head(x, max_unique_values)),
+            if (length(x) > max_unique_values) "[...]"), collapse = ", ")
+  }
 }
 
 gather_variable_metadata <- function(results) {

@@ -390,6 +390,20 @@ test_that("Markup in the data doesn't break the metadata", {
   expect_identical(json$name, "markup")
 })
 
+test_that("Columns can be omitted from the metadata table (#71)", {
+  dir <- setup_tmpdir()
+  on.exit({
+    unlink(dir, recursive = TRUE)
+  })
+  x <- data.frame(a = 1:3)
+  expect_silent(md <- codebook_wrap("codebook_items(x)"))
+  expect_match(md, "|hist", fixed = TRUE)
+  expect_silent(md <- codebook_wrap(
+    "compact_codebook(x, exclude_from_metadata_table = c('hist', 'sd'))"))
+  expect_failure(expect_match(md, "\\|hist|\\| *sd"))
+  expect_match(md, "|median", fixed = TRUE)
+})
+
 test_that("Codebooks can be rendered to formats other than HTML (#55)", {
   skip_if_not(rmarkdown::pandoc_available())
   dir <- setup_tmpdir()

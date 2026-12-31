@@ -2,6 +2,8 @@
 ## Changes
 - compatibility with haven 2.6.0, which stores formats and widths in a single S7 attribute. `codebook()`, `codebook_table()`, and `metadata_list()` failed for all files imported with the new version. The columns `format.spss`, `format.stata`, `format.sas`, and `display_width` are still part of the codebook, irrespective of the version of haven (closes #80, thanks to @hadley for the heads-up in #79)
 - codebooks can be rendered to Word and `github_document`. The metadata table is static in all formats other than HTML (closes #55)
+- new `exclude_from_metadata_table` parameter for `codebook()` and `compact_codebook()` lets you omit columns such as `hist` from the metadata table (closes #71)
+- new `unique_values` parameter for `codebook_table()` adds a column with the distinct values or the range of each variable. Off by default, because this can disclose sensitive data (closes #74)
 
 ## Bugfixes that affect results
 Please check your results, if you used the following functions.

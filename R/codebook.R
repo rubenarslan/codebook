@@ -27,6 +27,7 @@ no_md <- function() {
 #' @param metadata_json whether to include machine-readable metadata as JSON-LD (not visible)
 #' @param exclude_from_detailed_display a character vector of variable names to exclude from the detailed graphical display. These variables will still appear in the metadata table and JSON-LD metadata, but no distribution plots or summary statistics will be generated for them.
 #' @param indent add # to this to make the headings in the components lower-level. defaults to beginning at h2
+#' @param exclude_from_metadata_table a character vector of columns to leave out of the metadata table, e.g. `c("hist", "whitespace")`. See [codebook_table()] for the columns.
 #'
 #' @note When rendering to formats other than HTML (e.g. PDF/LaTeX and Word),
 #'   JSON-LD metadata (`metadata_json`) is automatically disabled because it
@@ -52,7 +53,8 @@ codebook <- function(results, reliabilities = NULL,
     missingness_report = TRUE, metadata_table = TRUE,
     metadata_json = TRUE,
     exclude_from_detailed_display = c(),
-    indent = '#') {
+    indent = '#',
+    exclude_from_metadata_table = c()) {
   # todo: factor out the time stuff
   # todo: factor out the repetition detection stuff
   survey_repetition <- match.arg(survey_repetition)
@@ -206,7 +208,8 @@ codebook <- function(results, reliabilities = NULL,
   }
 
   if (metadata_table) {
-    items <- codebook_items(results, indent = indent)
+    items <- codebook_items(results, indent = indent,
+                            exclude_columns = exclude_from_metadata_table)
   } else {
     items <- no_md()
   }
@@ -225,6 +228,7 @@ codebook <- function(results, reliabilities = NULL,
 #' Generate only the tabular codebook and the machine-readable JSON-LD metadata.
 #'
 #' @param results the data frame
+#' @inheritParams codebook
 #'
 #' @export
 #' @examples
@@ -234,7 +238,7 @@ codebook <- function(results, reliabilities = NULL,
 #' bfi <- bfi[, c("BFIK_open_1", "BFIK_open_2")]
 #' compact_codebook(bfi)
 #' }
-compact_codebook <- function(results) {
+compact_codebook <- function(results, exclude_from_metadata_table = c()) {
   if (is.null(metadata(results)$name)) {
     # otherwise the dataset would always be called "results"
     metadata(results)$name <- deparse_to_string(substitute(results))
@@ -245,7 +249,8 @@ compact_codebook <- function(results) {
                        detailed_scales = FALSE,
                        survey_overview = FALSE,
                        missingness_report = FALSE, metadata_table = TRUE,
-                       metadata_json = TRUE, indent = '#')
+                       metadata_json = TRUE, indent = '#',
+                       exclude_from_metadata_table = exclude_from_metadata_table)
 }
 
 
@@ -375,6 +380,7 @@ metadata_jsonld <- function(results) {
 #'
 #' @param results a data frame, ideally with attributes set on variables
 #' @param indent add # to this to make the headings in the components lower-level. defaults to beginning at h2
+#' @param exclude_columns a character vector of columns to leave out of the table, e.g. `c("hist", "whitespace")`
 #'
 #' @export
 #' @examples
@@ -383,8 +389,10 @@ metadata_jsonld <- function(results) {
 #' # doesn't show interactively, because a html widget needs to be registered
 #' codebook_items(bfi)
 #' }
-codebook_items <- function(results, indent = "##") {
+codebook_items <- function(results, indent = "##", exclude_columns = c()) {
   metadata_table <- codebook_table(results)
+  metadata_table <- metadata_table[, setdiff(names(metadata_table),
+                                             setdiff(exclude_columns, "name"))]
   variable_names <- metadata_table$name
 
   # the table is not escaped later on, so we have to escape everything that comes
