@@ -45,11 +45,37 @@ gather_variable_metadata <- function(results) {
 }
 
 
+# haven >= 2.6.0 no longer sets separate attributes such as `format.spss` and
+# `display_width`, but stores this information in one S7 object in the
+# `haven_meta` attribute. Tables and JSON cannot hold such an object, so we
+# translate it back to the attributes that older versions of haven set.
+# S7 properties are stored as attributes, so that this neither requires S7 nor a
+# recent version of haven.
+unpack_haven_meta <- function(attribs) {
+  meta <- attribs$haven_meta
+  attribs$haven_meta <- NULL
+  if (is.null(meta)) {
+    return(attribs)
+  }
+  vendor <- stringr::str_match(class(meta)[1], "meta_var_([a-z]+)$")[, 2]
+  # properties that are not set are not atomic
+  meta <- purrr::keep(attributes(meta), ~ is.atomic(.) && length(.) == 1)
+  if (!is.na(vendor) && !is.null(meta$format)) {
+    attribs[[paste0("format.", vendor)]] <- meta$format
+  }
+  # 8 is the default in SPSS, older versions of haven did not report it either
+  if (!is.null(meta$display_width) && meta$display_width != 8) {
+    attribs$display_width <- meta$display_width
+  }
+  attribs
+}
+
 attribute_summary <- function(var) {
   x <- attributes(var)
   if (is.null(x)) {
     return(data.frame(label = NA_character_, stringsAsFactors = FALSE))
   }
+  x <- unpack_haven_meta(x)
   if (exists("class", x)) {
     x$class <- NULL
   }

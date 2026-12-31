@@ -1,3 +1,7 @@
+# codebook 0.10.2
+## Changes
+- compatibility with haven 2.6.0, which stores formats and widths in a single S7 attribute. `codebook()`, `codebook_table()`, and `metadata_list()` failed for all files imported with the new version. The columns `format.spss`, `format.stata`, `format.sas`, and `display_width` are still part of the codebook, irrespective of the version of haven (closes #80, thanks to @hadley for the heads-up in #79)
+
 # codebook 0.10.1
 ## Changes
 - inlined previously external data so as not to break on CRAN with unreliable OSF

@@ -302,7 +302,7 @@ metadata_list <- function(results, only_existing = TRUE) {
 
   if (!exists("variableMeasured", metadata)) {
     metadata$variableMeasured <- lapply(names(results), function(var) {
-      x <- attributes(results[[var]])
+      x <- unpack_haven_meta(attributes(results[[var]]))
       x$name <- var
 
       if (is.null(x)) {
